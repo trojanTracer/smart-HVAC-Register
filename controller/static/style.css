@@ -63,7 +63,7 @@ h1 {
     border-radius: 12px;
 
     display: grid;
-    grid-template-columns: repeat(3, 1fr);
+    grid-template-columns: repeat(2, 1fr);
 
     margin-bottom: 40px;
 }
@@ -221,4 +221,47 @@ h1 {
         border-right: none;
         border-bottom: 1px solid #334155;
     }
+}
+
+.setpoint-control {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 12px;
+}
+
+.setpoint-control .detail-value{
+    display: inline-block;
+    margin: 0;
+}
+
+.setpoint-button {
+    width: 28px;
+    height: 28px;
+
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+
+    flex-shrink: 0;
+
+    border: 1px solid #475569;
+    border-radius: 6px;
+
+    background: #0f172a;
+    color: #e2e8f0;
+
+    font-size: 1rem;
+    font-weight: 600;
+
+    cursor: pointer;
+}
+
+.setpoint-button:hover {
+    background: #334155;
+}
+
+.setpoint-button:active {
+    transform: scale(0.95);
 }

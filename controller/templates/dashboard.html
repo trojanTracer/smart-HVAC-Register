@@ -83,9 +83,23 @@
 
                 <div class="zone-details">
 
-                    <div>
-                        <span class="label">SETPOINT</span>
-                        <span class="detail-value">{{ setpoint }}°F</span>
+                    <div class="setpoint-control">
+
+                        <button class="setpoint-button"
+                            onclick="changeSetpoint('{{ zone_id }}', 'decrease')">
+                            -
+                        </button>
+                        
+                        <span id="setpoint-{{ zone_id }}" 
+                            class="detail-value">
+                            {{ "%.1f"|format(zone.setpoint) }}°F
+                        </span>
+                        
+                            <button class="setpoint-button"
+                            onclick="changeSetpoint('{{ zone_id }}', 'increase')">
+                            +
+                        </button>
+
                     </div>
 
                     <div>
@@ -114,12 +128,19 @@
             const data = await response.json();
 
             for (const [zoneId, zone] of Object.entries(data.zones)) {
+                const setpointElement = 
+                    document.getElementById(`setpoint-${zoneId}`);
 
                 const temperatureElement =
                     document.getElementById(`temperature-${zoneId}`);
 
                 const registerElement =
                     document.getElementById(`register-${zoneId}`);
+
+                if (setpointElement) {
+                    setpointElement.textContent =
+                        `${zone.setpoint.toFixed(1)}°F`;
+}
 
                 if (temperatureElement) {
                     temperatureElement.textContent =
@@ -141,6 +162,34 @@
     }
 
     setInterval(updateDashboard, 1000);
+
+    async function changeSetpoint(zoneId, action) {
+    try {
+        const response = await fetch(
+            `/api/zones/${zoneId}/setpoint/${action}`,
+            {
+                method: "POST"
+            }
+        );
+
+        if (!response.ok) {
+            throw new Error("Setpoint update failed");
+        }
+
+        const data = await response.json();
+
+        const setpointElement =
+            document.getElementById(`setpoint-${zoneId}`);
+
+        if (setpointElement) {
+            setpointElement.textContent =
+                `${data.setpoint.toFixed(1)}°F`;
+        }
+
+    } catch (error) {
+        console.error("Setpoint change failed:", error);
+    }
+}
 </script>
 </body>
 </html>

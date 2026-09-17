@@ -27,6 +27,11 @@ DallasTemperature sensors(&oneWire);
 // Register servo
 Servo registerServo;
 
+// Zone configuration
+const char* ZONE_ID = "zone1";
+
+String temperatureTopic;
+String registerTopic;
 
 void mqttCallback(char* topic, byte* payload, unsigned int length) {
   String command = "";
@@ -68,6 +73,9 @@ void setup() {
   Serial.print("IP Address: ");
   Serial.print(WiFi.localIP());
 
+  temperatureTopic = "hvac/" + String(ZONE_ID) + "/temperature";
+  registerTopic = "hvac/" + String(ZONE_ID) + "/register_state";
+
   // Set up MQTT
   mqttClient.setServer(MQTT_SERVER, MQTT_PORT);
   mqttClient.setCallback(mqttCallback);
@@ -75,15 +83,16 @@ void setup() {
   Serial.print("\n\nConnecting to MQTT");
 
   while (!mqttClient.connected()) {
-    String clientId = "SmartHVAC-Zone1-";
+    String clientId = "SmartHVAC-" + String(ZONE_ID) + "-";
     clientId += String(random(0xffff), HEX);
 
     if (mqttClient.connect(clientId.c_str())) {
       Serial.print("\nMQTT Connected!\n\n");
 
-      mqttClient.subscribe("hvac/zone1/register_state");
+      mqttClient.subscribe("registerTopic.c_str()");
 
-      Serial.println("Subscribed to register commands");
+      Serial.print("Subscribed to: ");
+      Serial.println(registerTopic);
     } else {
       Serial.print(".");
       delay(1000);
@@ -99,9 +108,6 @@ void setup() {
 
   // Start with register closed
   registerServo.write(0);
-
-  Serial.println("Zone 1 Smart Register");
-  Serial.println("---------------------");
 }
 
 
@@ -115,7 +121,7 @@ void loop() {
   char temperatureString[8];
   dtostrf(temperatureF, 1, 2, temperatureString);
 
-  mqttClient.publish("hvac/zone1/temperature", temperatureString);
+  mqttClient.publish(temperatureTopic.c_str(), temperatureString);
 
   Serial.print("Published Temperature: ");
   Serial.print(temperatureString);

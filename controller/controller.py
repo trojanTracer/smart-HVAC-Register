@@ -8,7 +8,7 @@ TEMPERATURE_TOPIC = "hvac/+/temperature"
 COMMAND_TOPIC = "hvac/{zone_id}/register_state"
 
 
-SETPOINT = 72.0
+DEFAULT_SETPOINT = 72.0
 DEADBAND = 2.0
 MODE = "COOLING"
 
@@ -35,6 +35,7 @@ def on_message(client, userdata, message):
     if zone_id not in zones:
         zones[zone_id] = {
             "temperature": None,
+            "setpoint": DEFAULT_SETPOINT,
             "register_state": "CLOSED"
         }
         print(f"Discovered new zone: {zone_id}")
@@ -43,9 +44,10 @@ def on_message(client, userdata, message):
 
     print(f"{zone_id}: temperature: {temperature:.2f}°F")
 
+    zone_setpoint = zones[zone_id]["setpoint"]
 
-    upper_threshold = SETPOINT + DEADBAND
-    lower_threshold = SETPOINT - DEADBAND
+    upper_threshold = zone_setpoint + DEADBAND
+    lower_threshold = zone_setpoint - DEADBAND
 
     COMMAND_TOPIC = f"hvac/{zone_id}/register_state"
 
@@ -54,10 +56,11 @@ def on_message(client, userdata, message):
             temperature >= upper_threshold
             and zones[zone_id]["register_state"] == "CLOSED"
         ):
-            client.publish(COMMAND_TOPIC, "OPEN")
+            result = client.publish(COMMAND_TOPIC, "OPEN")
             zones[zone_id]["register_state"] = "OPEN"
 
             print(f"{zone_id} register command: OPEN")
+            print(f"Publish result: {result.rc}")
 
         elif (
             temperature <= lower_threshold
@@ -86,16 +89,33 @@ def dashboard():
         "dashboard.html",
         zones = zones,
         mode = MODE,
-        setpoint = SETPOINT
     )
 
 @app.route("/api/status")
 def api_status():
     return jsonify({
         "mode": MODE,
-        "setpoint": SETPOINT,
         "zones": zones
     })
 
+@app.route("/api/zones/<zone_id>/setpoint/<action>", methods=["POST"])
+def change_setpoint(zone_id, action):
+
+    if zone_id not in zones:
+        return jsonify({"error": "Zone not found"}), 404
+
+    if action == "increase":
+        zones[zone_id]["setpoint"] += 1.0
+
+    elif action == "decrease":
+        zones[zone_id]["setpoint"] -= 1.0
+
+    else:
+        return jsonify({"error": "Invalid action"}), 400
+
+    return jsonify({
+        "zone": zone_id,
+        "setpoint": zones[zone_id]["setpoint"]
+    })
 
 app.run(host="0.0.0.0", port = 8080, debug = False)
