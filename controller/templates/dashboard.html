@@ -1,5 +1,6 @@
 <!DOCTYPE html>
 <html lang="en">
+
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -7,14 +8,18 @@
     <title>Smart HVAC Controller</title>
 
     <link
-        rel="stylesheet"
-        href="{{ url_for('static', filename='style.css') }}"
+    rel="stylesheet"
+    href="{{ url_for('static', filename='style.css') }}"
     >
 </head>
 
 <body>
 
     <div class="container">
+
+        <!-- ==================================================
+             Dashboard Header
+             ================================================== -->
 
         <header>
             <div>
@@ -29,10 +34,15 @@
         </header>
 
 
+        <!-- ==================================================
+             System Controls
+             ================================================== -->
+
         <section class="system-panel">
 
             <div class="system-item">
                 <span class="label">MODE:</span>
+
                 <select id="mode">
                     <option value="cooling">Cooling</option>
                     <option value="heating">Heating</option>
@@ -47,10 +57,13 @@
         </section>
 
 
+        <!-- ==================================================
+             Zone Cards
+             ================================================== -->
+
         <div class="section-heading">
             <h2>Zones</h2>
         </div>
-
 
         <main class="zone-grid">
 
@@ -61,17 +74,23 @@
                 <div class="zone-header">
                     <h3>{{ zone_id|upper }}</h3>
 
-                    <span class="zone-online" id="status-{{ zone_id }}">
+                    <span
+                        class="zone-online"
+                        id="status-{{ zone_id }}"
+                    >
                         <span class="status-dot"></span>
                         <span class="status-text">ONLINE</span>
                     </span>
                 </div>
 
 
+                <!-- Current Temperature -->
+
                 <div class="temperature">
                     <span id="temperature-{{ zone_id }}">
                         {{ "%.1f"|format(zone.temperature) }}
-                    </span><span>°F</span>
+                    </span>
+                    <span>°F</span>
                 </div>
 
                 <div class="temperature-label">
@@ -79,36 +98,50 @@
                 </div>
 
 
+                <!-- Zone Controls -->
+
                 <div class="zone-details">
 
                     <div class="setpoint-control">
-
                         <span class="label">SETPOINT</span>
 
-                        <button class="setpoint-button"
-                            onclick="changeSetpoint('{{ zone_id }}', 'decrease')">
+                        <button
+                            class="setpoint-button"
+                            onclick="changeSetpoint(
+                                '{{ zone_id }}',
+                                'decrease'
+                            )"
+                        >
                             -
                         </button>
-                        
-                        <span id="setpoint-{{ zone_id }}" 
-                            class="detail-value">
+
+                        <span
+                            id="setpoint-{{ zone_id }}"
+                            class="detail-value"
+                        >
                             {{ "%.1f"|format(zone.setpoint) }}°F
                         </span>
 
-                            <button class="setpoint-button"
-                            onclick="changeSetpoint('{{ zone_id }}', 'increase')">
+                        <button
+                            class="setpoint-button"
+                            onclick="changeSetpoint(
+                                '{{ zone_id }}',
+                                'increase'
+                            )"
+                        >
                             +
                         </button>
-
                     </div>
+
 
                     <div>
                         <span class="label">REGISTER</span>
 
                         <span
                             id="register-{{ zone_id }}"
-                            class="register {{ zone.register_state|lower }}">
-                                {{ zone.register_state }}
+                            class="register {{ zone.register_state|lower }}"
+                        >
+                            {{ zone.register_state }}
                         </span>
                     </div>
 
@@ -121,110 +154,8 @@
         </main>
 
     </div>
-<script>
-    async function updateDashboard() {
-        try {
-            const response = await fetch("/api/status");
-            const data = await response.json();
+    
+    <script src="{{ url_for('static', filename='dashboard.js') }}"></script>
 
-            document.getElementById("mode").value = data.mode.toLowerCase();
-
-            for (const [zoneId, zone] of Object.entries(data.zones)) {
-                const statusElement = document.getElementById(`status-${zoneId}`);
-
-                if (statusElement) {
-                const statusText = statusElement.querySelector(".status-text");
-
-                if (zone.online) {
-                    statusText.textContent = "ONLINE";
-                    statusElement.classList.remove("offline");
-                } else {
-                    statusText.textContent = "OFFLINE";
-                    statusElement.classList.add("offline");
-                }
-            }
-                
-                const setpointElement = 
-                    document.getElementById(`setpoint-${zoneId}`);
-
-                const temperatureElement =
-                    document.getElementById(`temperature-${zoneId}`);
-
-                const registerElement =
-                    document.getElementById(`register-${zoneId}`);
-
-                if (setpointElement) {
-                    setpointElement.textContent =
-                        `${zone.setpoint.toFixed(1)}°F`;
-                    }
-
-                if (temperatureElement) {
-                    temperatureElement.textContent =
-                        zone.temperature.toFixed(1);
-                }
-
-                if (registerElement) {
-                    registerElement.textContent =
-                        zone.register_state;
-
-                    registerElement.className =
-                        `register ${zone.register_state.toLowerCase()}`;
-                }
-            }
-
-        } catch (error) {
-            console.error("Dashboard update failed:", error);
-        }
-    }
-
-    setInterval(updateDashboard, 1000);
-
-    async function changeSetpoint(zoneId, action) {
-    try {
-        const response = await fetch(
-            `/api/zones/${zoneId}/setpoint/${action}`,
-            {
-                method: "POST"
-            }
-        );
-
-        if (!response.ok) {
-            throw new Error("Setpoint update failed");
-        }
-
-        const data = await response.json();
-
-        const setpointElement =
-            document.getElementById(`setpoint-${zoneId}`);
-
-        if (setpointElement) {
-            setpointElement.textContent =
-                `${data.setpoint.toFixed(1)}°F`;
-        }
-
-    } catch (error) {
-        console.error("Setpoint change failed:", error);
-    }
-}
-
-const modeSelect = document.getElementById("mode");
-
-modeSelect.addEventListener("change", async function () {
-    const selectedMode = modeSelect.value;
-
-    const response = await fetch("/api/mode", {
-        method: "POST",
-        headers: {
-            "Content-Type": "application/json"
-        },
-        body: JSON.stringify({
-            mode: selectedMode
-        })
-    });
-
-    const data = await response.json();
-    console.log("HVAC mode changed to:", data.mode);
-});
-</script>
 </body>
 </html>

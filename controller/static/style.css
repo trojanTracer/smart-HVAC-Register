@@ -1,3 +1,7 @@
+/* ============================================================
+   Global
+   ============================================================ */
+
 * {
     box-sizing: border-box;
     margin: 0;
@@ -18,7 +22,9 @@ body {
 }
 
 
-/* Header */
+/* ============================================================
+   Header
+   ============================================================ */
 
 header {
     display: flex;
@@ -55,7 +61,9 @@ h1 {
 }
 
 
-/* System summary */
+/* ============================================================
+   System Summary and Controls
+   ============================================================ */
 
 .system-panel {
     background: #1e293b;
@@ -91,8 +99,15 @@ h1 {
     font-weight: 600;
 }
 
+#mode {
+    font-size: 18px;
+    padding: 8px 12px;
+}
 
-/* Zone section */
+
+/* ============================================================
+   Zone Layout
+   ============================================================ */
 
 .section-heading {
     margin-bottom: 16px;
@@ -109,7 +124,9 @@ h1 {
 }
 
 
-/* Zone card */
+/* ============================================================
+   Zone Cards
+   ============================================================ */
 
 .zone-card {
     background: #1e293b;
@@ -129,12 +146,27 @@ h1 {
     letter-spacing: 0.05em;
 }
 
+
+/* ============================================================
+   Zone Connectivity Status
+   ============================================================ */
+
 .zone-online {
     color: #22c55e;
 }
 
+.zone-online.offline {
+    color: #ff4d4d;
+}
 
-/* Temperature */
+.zone-online.offline .status-dot {
+    background-color: #ff4d4d;
+}
+
+
+/* ============================================================
+   Temperature Display
+   ============================================================ */
 
 .temperature {
     font-size: 4rem;
@@ -158,7 +190,9 @@ h1 {
 }
 
 
-/* Bottom zone information */
+/* ============================================================
+   Zone Details
+   ============================================================ */
 
 .zone-details {
     border-top: 1px solid #334155;
@@ -179,49 +213,9 @@ h1 {
 }
 
 
-/* Register state */
-
-.register {
-    font-size: 0.75rem;
-    font-weight: 700;
-    padding: 5px 10px;
-    border-radius: 20px;
-    width: fit-content;
-}
-
-.register.open {
-    background: rgba(34, 197, 94, 0.15);
-    color: #22c55e;
-}
-
-.register.closed {
-    background: rgba(148, 163, 184, 0.15);
-    color: #cbd5e1;
-}
-
-
-/* Mobile */
-
-@media (max-width: 650px) {
-
-    .container {
-        padding: 24px 16px;
-    }
-
-    header {
-        align-items: flex-start;
-        gap: 20px;
-    }
-
-    .system-panel {
-        grid-template-columns: 1fr;
-    }
-
-    .system-item:not(:last-child) {
-        border-right: none;
-        border-bottom: 1px solid #334155;
-    }
-}
+/* ============================================================
+   Setpoint Controls
+   ============================================================ */
 
 .setpoint-control {
     display: flex;
@@ -231,7 +225,7 @@ h1 {
     gap: 12px;
 }
 
-.setpoint-control .detail-value{
+.setpoint-control .detail-value {
     display: inline-block;
     margin: 0;
 }
@@ -266,15 +260,51 @@ h1 {
     transform: scale(0.95);
 }
 
-#mode {
-    font-size: 18px;
-    padding: 8px 12px;
+
+/* ============================================================
+   Register State
+   ============================================================ */
+
+.register {
+    font-size: 0.75rem;
+    font-weight: 700;
+    padding: 5px 10px;
+    border-radius: 20px;
+    width: fit-content;
 }
 
-.zone-online.offline {
-    color: #ff4d4d;
+.register.open {
+    background: rgba(34, 197, 94, 0.15);
+    color: #22c55e;
 }
 
-.zone-online.offline .status-dot {
-    background-color: #ff4d4d;
+.register.closed {
+    background: rgba(148, 163, 184, 0.15);
+    color: #cbd5e1;
+}
+
+
+/* ============================================================
+   Mobile Layout
+   ============================================================ */
+
+@media (max-width: 650px) {
+
+    .container {
+        padding: 24px 16px;
+    }
+
+    header {
+        align-items: flex-start;
+        gap: 20px;
+    }
+
+    .system-panel {
+        grid-template-columns: 1fr;
+    }
+
+    .system-item:not(:last-child) {
+        border-right: none;
+        border-bottom: 1px solid #334155;
+    }
 }

@@ -5,38 +5,63 @@
 #include <WiFi.h>
 #include <PubSubClient.h>
 
-// Pin assignments
+
+// ============================================================
+// Hardware Configuration
+// ============================================================
+
 #define ONE_WIRE_BUS 4
 #define SERVO_PIN 18
 
-// Wifi Settings
+const char* ZONE_ID = "zone1";
+
+
+// ============================================================
+// Wi-Fi Configuration
+// ============================================================
+
 const char* WIFI_SSID = "Wokwi-GUEST";
 const char* WIFI_PASSWORD = "";
 
-// MQTT Credentials
+WiFiClient wifiClient;
+
+
+// ============================================================
+// MQTT Configuration
+// ============================================================
+
 const char* MQTT_SERVER = "broker.hivemq.com";
 const int MQTT_PORT = 1883;
 
-WiFiClient wificlient;
-PubSubClient mqttClient(wificlient);
-
-// Temperature sensor
-OneWire oneWire(ONE_WIRE_BUS);
-DallasTemperature sensors(&oneWire);
-
-// Register servo
-Servo registerServo;
-
-// Zone configuration
-const char* ZONE_ID = "zone1";
+PubSubClient mqttClient(wifiClient);
 
 String temperatureTopic;
 String registerTopic;
 
+
+// ============================================================
+// Temperature Sensor
+// ============================================================
+
+OneWire oneWire(ONE_WIRE_BUS);
+DallasTemperature sensors(&oneWire);
+
+
+// ============================================================
+// Register Servo
+// ============================================================
+
+Servo registerServo;
+
+
+// ============================================================
+// MQTT Callback
+// ============================================================
+
 void mqttCallback(char* topic, byte* payload, unsigned int length) {
   String command = "";
 
-  // Convert MQTT payload into a String
+  // Convert the MQTT payload into a String.
   for (unsigned int i = 0; i < length; i++) {
     command += (char)payload[i];
   }
@@ -44,6 +69,7 @@ void mqttCallback(char* topic, byte* payload, unsigned int length) {
   Serial.print("MQTT command received: ");
   Serial.println(command);
 
+  // Move the register servo based on the controller command.
   if (command == "OPEN") {
     registerServo.write(90);
     Serial.println("Register: OPEN");
@@ -55,10 +81,18 @@ void mqttCallback(char* topic, byte* payload, unsigned int length) {
 }
 
 
+// ============================================================
+// Setup
+// ============================================================
+
 void setup() {
   Serial.begin(115200);
 
-  // Connect to the WiFi
+
+  // ----------------------------------------------------------
+  // Wi-Fi Connection
+  // ----------------------------------------------------------
+
   WiFi.begin(WIFI_SSID, WIFI_PASSWORD, 6);
   Serial.println("Connecting to WiFi");
 
@@ -67,17 +101,25 @@ void setup() {
     Serial.print(".");
   }
 
-  // WiFi is connected
   Serial.println();
   Serial.println("WiFi Connected!");
 
   Serial.print("IP Address: ");
   Serial.println(WiFi.localIP());
 
+
+  // ----------------------------------------------------------
+  // MQTT Topics
+  // ----------------------------------------------------------
+
   temperatureTopic = "hvac/" + String(ZONE_ID) + "/temperature";
   registerTopic = "hvac/" + String(ZONE_ID) + "/register_state";
 
-  // Set up MQTT
+
+  // ----------------------------------------------------------
+  // MQTT Connection
+  // ----------------------------------------------------------
+
   mqttClient.setServer(MQTT_SERVER, MQTT_PORT);
   mqttClient.setCallback(mqttCallback);
 
@@ -97,37 +139,52 @@ void setup() {
       Serial.print("Subscribed to: ");
       Serial.println(registerTopic);
 
-      Serial.println("");
+      Serial.println();
       Serial.println("Begin Publishing Data");
       Serial.println("---------------------");
-    } else {
+    }
+    else {
       Serial.print(".");
       delay(1000);
     }
   }
 
 
-  // Start temperature sensor
+  // ----------------------------------------------------------
+  // Hardware Initialization
+  // ----------------------------------------------------------
+
   sensors.begin();
 
-  // Attach servo to GPIO 18
   registerServo.attach(SERVO_PIN);
 
-  // Start with register closed
+  // Registers begin in the closed position.
   registerServo.write(0);
 }
 
 
+// ============================================================
+// Main Loop
+// ============================================================
+
 void loop() {
+
+  // Report a lost MQTT connection.
   if (!mqttClient.connected()) {
     Serial.print("MQTT DISCONNECTED, state = ");
     Serial.println(mqttClient.state());
   }
-  
+
+  // Process incoming MQTT messages.
   mqttClient.loop();
-  
-  // Read temperature
+
+
+  // ----------------------------------------------------------
+  // Temperature Reading and Publishing
+  // ----------------------------------------------------------
+
   sensors.requestTemperatures();
+
   float temperatureF = sensors.getTempFByIndex(0);
 
   char temperatureString[8];
