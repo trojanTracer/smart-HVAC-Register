@@ -1,5 +1,5 @@
 import paho.mqtt.client as mqtt
-from flask import Flask, render_template, jsonify
+from flask import Flask, render_template, jsonify, request
 
 
 BROKER = "broker.hivemq.com"
@@ -10,7 +10,7 @@ COMMAND_TOPIC = "hvac/{zone_id}/register_state"
 
 DEFAULT_SETPOINT = 72.0
 DEADBAND = 2.0
-MODE = "COOLING"
+MODE = "HEATING"
 
 
 zones = {}
@@ -72,6 +72,27 @@ def on_message(client, userdata, message):
             print(f"{zone_id} register command: CLOSED")
 
 
+    if MODE == "HEATING":
+        if (
+            temperature <= lower_threshold
+            and zones[zone_id]["register_state"] == "CLOSED"
+        ):
+            result = client.publish(COMMAND_TOPIC, "OPEN")
+            zones[zone_id]["register_state"] = "OPEN"
+
+            print(f"{zone_id} register command: OPEN")
+            print(f"Publish result: {result.rc}")
+
+        elif (
+            temperature >= upper_threshold
+            and zones[zone_id]["register_state"] == "OPEN"
+        ):
+            client.publish(COMMAND_TOPIC, "CLOSED")
+            zones[zone_id]["register_state"] = "CLOSED"
+
+            print(f"{zone_id} register command: CLOSED")
+
+
 client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2)
 
 client.on_connect = on_connect
@@ -116,6 +137,25 @@ def change_setpoint(zone_id, action):
     return jsonify({
         "zone": zone_id,
         "setpoint": zones[zone_id]["setpoint"]
+    })
+
+@app.route("/api/mode", methods=["POST"])
+def set_mode():
+    global MODE
+
+    data = request.get_json()
+    new_mode = data.get("mode", "").upper()
+
+    if new_mode not in ["COOLING", "HEATING"]:
+        return jsonify({"error": "Invalid mode"}), 400
+
+    MODE = new_mode
+
+    print(f"HVAC mode changed to {MODE}")
+
+    return jsonify({
+        "success": True,
+        "mode": MODE
     })
 
 app.run(host="0.0.0.0", port = 8080, debug = False)

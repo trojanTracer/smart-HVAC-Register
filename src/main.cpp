@@ -60,7 +60,7 @@ void setup() {
 
   // Connect to the WiFi
   WiFi.begin(WIFI_SSID, WIFI_PASSWORD, 6);
-  Serial.print("Connecting to WiFi\n");
+  Serial.println("Connecting to WiFi");
 
   while (WiFi.status() != WL_CONNECTED) {
     delay(500);
@@ -68,10 +68,11 @@ void setup() {
   }
 
   // WiFi is connected
-  Serial.print("\nWiFi Connected!\n");
+  Serial.println();
+  Serial.println("WiFi Connected!");
 
   Serial.print("IP Address: ");
-  Serial.print(WiFi.localIP());
+  Serial.println(WiFi.localIP());
 
   temperatureTopic = "hvac/" + String(ZONE_ID) + "/temperature";
   registerTopic = "hvac/" + String(ZONE_ID) + "/register_state";
@@ -80,20 +81,25 @@ void setup() {
   mqttClient.setServer(MQTT_SERVER, MQTT_PORT);
   mqttClient.setCallback(mqttCallback);
 
-  Serial.print("\n\nConnecting to MQTT");
+  Serial.println();
+  Serial.println("Connecting to MQTT");
 
   while (!mqttClient.connected()) {
     String clientId = "SmartHVAC-" + String(ZONE_ID) + "-";
     clientId += String(random(0xffff), HEX);
 
     if (mqttClient.connect(clientId.c_str())) {
-      Serial.print("\nMQTT Connected!\n\n");
+      Serial.println("MQTT Connected!");
 
-      bool subscribed = mqttClient.subscribe(registerTopic.c_str());
+      mqttClient.subscribe(registerTopic.c_str());
 
+      Serial.println();
       Serial.print("Subscribed to: ");
       Serial.println(registerTopic);
-      Serial.println(subscribed ? "YES" : "NO");
+
+      Serial.println("");
+      Serial.println("Begin Publishing Data");
+      Serial.println("---------------------");
     } else {
       Serial.print(".");
       delay(1000);
@@ -131,9 +137,6 @@ void loop() {
     temperatureTopic.c_str(),
     temperatureString
   );
-
-  Serial.print("Temperature publish success: ");
-  Serial.println(published ? "YES" : "NO");
 
   Serial.print("Published Temperature: ");
   Serial.print(temperatureString);

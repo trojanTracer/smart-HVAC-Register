@@ -32,13 +32,11 @@
         <section class="system-panel">
 
             <div class="system-item">
-                <span class="label">MODE</span>
-                <span class="value">{{ mode }}</span>
-            </div>
-
-            <div class="system-item">
-                <span class="label">SETPOINT</span>
-                <span class="value">{{ setpoint }}°F</span>
+                <span class="label">MODE:</span>
+                <select id="mode">
+                    <option value="cooling">Cooling</option>
+                    <option value="heating">Heating</option>
+                </select>
             </div>
 
             <div class="system-item">
@@ -94,7 +92,7 @@
                             class="detail-value">
                             {{ "%.1f"|format(zone.setpoint) }}°F
                         </span>
-                        
+
                             <button class="setpoint-button"
                             onclick="changeSetpoint('{{ zone_id }}', 'increase')">
                             +
@@ -126,6 +124,8 @@
         try {
             const response = await fetch("/api/status");
             const data = await response.json();
+
+            document.getElementById("mode").value = data.mode.toLowerCase();
 
             for (const [zoneId, zone] of Object.entries(data.zones)) {
                 const setpointElement = 
@@ -190,6 +190,25 @@
         console.error("Setpoint change failed:", error);
     }
 }
+
+const modeSelect = document.getElementById("mode");
+
+modeSelect.addEventListener("change", async function () {
+    const selectedMode = modeSelect.value;
+
+    const response = await fetch("/api/mode", {
+        method: "POST",
+        headers: {
+            "Content-Type": "application/json"
+        },
+        body: JSON.stringify({
+            mode: selectedMode
+        })
+    });
+
+    const data = await response.json();
+    console.log("HVAC mode changed to:", data.mode);
+});
 </script>
 </body>
 </html>

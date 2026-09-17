@@ -265,3 +265,8 @@ h1 {
 .setpoint-button:active {
     transform: scale(0.95);
 }
+
+#mode {
+    font-size: 18px;
+    padding: 8px 12px;
+}
