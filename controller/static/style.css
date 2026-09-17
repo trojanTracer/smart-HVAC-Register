@@ -270,3 +270,11 @@ h1 {
     font-size: 18px;
     padding: 8px 12px;
 }
+
+.zone-online.offline {
+    color: #ff4d4d;
+}
+
+.zone-online.offline .status-dot {
+    background-color: #ff4d4d;
+}

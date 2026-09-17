@@ -1,5 +1,6 @@
 import paho.mqtt.client as mqtt
 from flask import Flask, render_template, jsonify, request
+import time
 
 
 BROKER = "broker.hivemq.com"
@@ -11,6 +12,7 @@ COMMAND_TOPIC = "hvac/{zone_id}/register_state"
 DEFAULT_SETPOINT = 72.0
 DEADBAND = 2.0
 MODE = "HEATING"
+ZONE_TIMEOUT = 10
 
 
 zones = {}
@@ -36,11 +38,13 @@ def on_message(client, userdata, message):
         zones[zone_id] = {
             "temperature": None,
             "setpoint": DEFAULT_SETPOINT,
-            "register_state": "CLOSED"
+            "register_state": "CLOSED",
+            "last_seen": time.time()
         }
         print(f"Discovered new zone: {zone_id}")
 
     zones[zone_id]["temperature"] = temperature
+    zones[zone_id]["last_seen"] = time.time()
 
     print(f"{zone_id}: temperature: {temperature:.2f}°F")
 
@@ -113,10 +117,20 @@ def dashboard():
     )
 
 @app.route("/api/status")
-def api_status():
+def status():
+    current_time = time.time()
+
+    status_zones = {}
+
+    for zone_id, zone in zones.items():
+        status_zones[zone_id] = {
+            **zone,
+            "online": (current_time - zone["last_seen"]) < ZONE_TIMEOUT
+        }
+
     return jsonify({
         "mode": MODE,
-        "zones": zones
+        "zones": status_zones
     })
 
 @app.route("/api/zones/<zone_id>/setpoint/<action>", methods=["POST"])
