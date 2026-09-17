@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <title>Smart HVAC Controller</title>
+
+    <link
+        rel="stylesheet"
+        href="{{ url_for('static', filename='style.css') }}"
+    >
+</head>
+
+<body>
+
+    <div class="container">
+
+        <header>
+            <div>
+                <h1>Smart HVAC</h1>
+                <p class="subtitle">Central Zone Controller</p>
+            </div>
+
+            <div class="system-status">
+                <span class="status-dot"></span>
+                SYSTEM ONLINE
+            </div>
+        </header>
+
+
+        <section class="system-panel">
+
+            <div class="system-item">
+                <span class="label">MODE</span>
+                <span class="value">{{ mode }}</span>
+            </div>
+
+            <div class="system-item">
+                <span class="label">SETPOINT</span>
+                <span class="value">{{ setpoint }}°F</span>
+            </div>
+
+            <div class="system-item">
+                <span class="label">CONNECTED ZONES</span>
+                <span class="value">{{ zones|length }}</span>
+            </div>
+
+        </section>
+
+
+        <div class="section-heading">
+            <h2>Zones</h2>
+        </div>
+
+
+        <main class="zone-grid">
+
+            {% for zone_id, zone in zones.items() %}
+
+            <div class="zone-card">
+
+                <div class="zone-header">
+                    <h3>{{ zone_id|upper }}</h3>
+
+                    <span class="zone-online">
+                        <span class="status-dot"></span>
+                        ONLINE
+                    </span>
+                </div>
+
+
+                <div class="temperature">
+                    <span id="temperature-{{ zone_id }}">
+                        {{ "%.1f"|format(zone.temperature) }}
+                    </span><span>°F</span>
+                </div>
+
+                <div class="temperature-label">
+                    CURRENT TEMPERATURE
+                </div>
+
+
+                <div class="zone-details">
+
+                    <div>
+                        <span class="label">SETPOINT</span>
+                        <span class="detail-value">{{ setpoint }}°F</span>
+                    </div>
+
+                    <div>
+                        <span class="label">REGISTER</span>
+
+                        <span
+                            id="register-{{ zone_id }}"
+                            class="register {{ zone.register_state|lower }}">
+                                {{ zone.register_state }}
+                        </span>
+                    </div>
+
+                </div>
+
+            </div>
+
+            {% endfor %}
+
+        </main>
+
+    </div>
+<script>
+    async function updateDashboard() {
+        try {
+            const response = await fetch("/api/status");
+            const data = await response.json();
+
+            for (const [zoneId, zone] of Object.entries(data.zones)) {
+
+                const temperatureElement =
+                    document.getElementById(`temperature-${zoneId}`);
+
+                const registerElement =
+                    document.getElementById(`register-${zoneId}`);
+
+                if (temperatureElement) {
+                    temperatureElement.textContent =
+                        zone.temperature.toFixed(1);
+                }
+
+                if (registerElement) {
+                    registerElement.textContent =
+                        zone.register_state;
+
+                    registerElement.className =
+                        `register ${zone.register_state.toLowerCase()}`;
+                }
+            }
+
+        } catch (error) {
+            console.error("Dashboard update failed:", error);
+        }
+    }
+
+    setInterval(updateDashboard, 1000);
+</script>
+</body>
+</html>

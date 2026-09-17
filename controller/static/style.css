@@ -1,0 +1,224 @@
+* {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+}
+
+body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    background: #0f172a;
+    color: #e2e8f0;
+    min-height: 100vh;
+}
+
+.container {
+    max-width: 1200px;
+    margin: 0 auto;
+    padding: 40px 24px;
+}
+
+
+/* Header */
+
+header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 30px;
+}
+
+h1 {
+    font-size: 2.2rem;
+    font-weight: 700;
+}
+
+.subtitle {
+    color: #94a3b8;
+    margin-top: 4px;
+}
+
+.system-status,
+.zone-online {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 0.8rem;
+    font-weight: 600;
+}
+
+.status-dot {
+    width: 9px;
+    height: 9px;
+    background: #22c55e;
+    border-radius: 50%;
+    display: inline-block;
+}
+
+
+/* System summary */
+
+.system-panel {
+    background: #1e293b;
+    border: 1px solid #334155;
+    border-radius: 12px;
+
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+
+    margin-bottom: 40px;
+}
+
+.system-item {
+    padding: 22px;
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+}
+
+.system-item:not(:last-child) {
+    border-right: 1px solid #334155;
+}
+
+.label {
+    color: #94a3b8;
+    font-size: 0.72rem;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+}
+
+.value {
+    font-size: 1.15rem;
+    font-weight: 600;
+}
+
+
+/* Zone section */
+
+.section-heading {
+    margin-bottom: 16px;
+}
+
+.section-heading h2 {
+    font-size: 1.3rem;
+}
+
+.zone-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+    gap: 20px;
+}
+
+
+/* Zone card */
+
+.zone-card {
+    background: #1e293b;
+    border: 1px solid #334155;
+    border-radius: 14px;
+    padding: 24px;
+}
+
+.zone-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+}
+
+.zone-header h3 {
+    font-size: 1rem;
+    letter-spacing: 0.05em;
+}
+
+.zone-online {
+    color: #22c55e;
+}
+
+
+/* Temperature */
+
+.temperature {
+    font-size: 4rem;
+    font-weight: 700;
+    text-align: center;
+    margin-top: 35px;
+}
+
+.temperature span {
+    font-size: 1.6rem;
+    color: #94a3b8;
+}
+
+.temperature-label {
+    text-align: center;
+    color: #64748b;
+    font-size: 0.7rem;
+    font-weight: 600;
+    letter-spacing: 0.1em;
+    margin-bottom: 35px;
+}
+
+
+/* Bottom zone information */
+
+.zone-details {
+    border-top: 1px solid #334155;
+    padding-top: 18px;
+
+    display: flex;
+    justify-content: space-between;
+}
+
+.zone-details > div {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+}
+
+.detail-value {
+    font-weight: 600;
+}
+
+
+/* Register state */
+
+.register {
+    font-size: 0.75rem;
+    font-weight: 700;
+    padding: 5px 10px;
+    border-radius: 20px;
+    width: fit-content;
+}
+
+.register.open {
+    background: rgba(34, 197, 94, 0.15);
+    color: #22c55e;
+}
+
+.register.closed {
+    background: rgba(148, 163, 184, 0.15);
+    color: #cbd5e1;
+}
+
+
+/* Mobile */
+
+@media (max-width: 650px) {
+
+    .container {
+        padding: 24px 16px;
+    }
+
+    header {
+        align-items: flex-start;
+        gap: 20px;
+    }
+
+    .system-panel {
+        grid-template-columns: 1fr;
+    }
+
+    .system-item:not(:last-child) {
+        border-right: none;
+        border-bottom: 1px solid #334155;
+    }
+}
