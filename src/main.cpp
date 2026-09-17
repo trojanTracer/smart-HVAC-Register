@@ -89,10 +89,11 @@ void setup() {
     if (mqttClient.connect(clientId.c_str())) {
       Serial.print("\nMQTT Connected!\n\n");
 
-      mqttClient.subscribe("registerTopic.c_str()");
+      bool subscribed = mqttClient.subscribe(registerTopic.c_str());
 
       Serial.print("Subscribed to: ");
       Serial.println(registerTopic);
+      Serial.println(subscribed ? "YES" : "NO");
     } else {
       Serial.print(".");
       delay(1000);
@@ -112,6 +113,11 @@ void setup() {
 
 
 void loop() {
+  if (!mqttClient.connected()) {
+    Serial.print("MQTT DISCONNECTED, state = ");
+    Serial.println(mqttClient.state());
+  }
+  
   mqttClient.loop();
   
   // Read temperature
@@ -121,11 +127,17 @@ void loop() {
   char temperatureString[8];
   dtostrf(temperatureF, 1, 2, temperatureString);
 
-  mqttClient.publish(temperatureTopic.c_str(), temperatureString);
+  bool published = mqttClient.publish(
+    temperatureTopic.c_str(),
+    temperatureString
+  );
+
+  Serial.print("Temperature publish success: ");
+  Serial.println(published ? "YES" : "NO");
 
   Serial.print("Published Temperature: ");
   Serial.print(temperatureString);
   Serial.println(" F");
 
-  delay(2000);
+  delay(100);
 }
