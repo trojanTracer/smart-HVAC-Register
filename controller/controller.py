@@ -12,6 +12,24 @@ TEMPERATURE_TOPIC = "hvac/+/temperature"
 COMMAND_TOPIC = "hvac/{zone_id}/register_state"
 
 
+# ============================================================
+# Controller Zone Capacity
+# ============================================================
+
+# Maximum number of zones supported by the controller.
+# Each zone occupies one bit in the 8-bit zone state bitmaps.
+MAX_ZONES = 8
+
+# Tracks which zone positions have been assigned.
+# 1 = registered, 0 = unregistered
+registered_zones = 0b00000000
+
+# Tracks which registered zones are currently requesting conditioned air.
+# 1 = requesting air, 0 = not requesting air
+zone_requests = 0b00000000
+
+
+
 # ==============================================================
 # Default HVAC Configuration 
 # ==============================================================
@@ -50,7 +68,7 @@ def on_connect(client, userdata, flags, reason_code, properties):
 
 def on_message(client, userdata, message):
     """Process temperature updates and control the zone register."""
-
+    global registered_zones
 
     # Extract the zone ID from a topic such as:
     # hvac/zone1/temperature
@@ -62,18 +80,36 @@ def on_message(client, userdata, message):
 
     # Automatically register a zone when it publishes for the first time
     if zone_id not in zones:
+
+        # Check if zone capacity has been reached
+        if len(zones) >= MAX_ZONES:
+            print(f"Cannot register {zone_id}: maximum zone capacity reached")
+            return
+
+        zone_bit = len(zones)
+
         zones[zone_id] = {
             "temperature": None,
             "setpoint": DEFAULT_SETPOINT,
             "register_state": "CLOSED",
-            "last_seen": time.time()
+            "last_seen": time.time(),
+            "bit": zone_bit
         }
+
+        registered_zones |= (1 << zone_bit)
+
         print(f"Discovered new zone: {zone_id}")
+        print(f"{zone_id} assigned to bit {zone_bit}")
+        print(f"Registered zones: {registered_zones:08b}")
 
 
     # Store the latest temperature and update the connectivity timestamp
     zones[zone_id]["temperature"] = temperature
     zones[zone_id]["last_seen"] = time.time()
+
+    # Ensure the zone is marked as active when communication is received
+    zone_bit = zones[zone_id]["bit"]
+    registered_zones |= (1 << zone_bit)
 
     print(f"{zone_id}: temperature: {temperature:.2f}°F")
 
@@ -101,6 +137,9 @@ def on_message(client, userdata, message):
             result = client.publish(command_topic, "OPEN")
             zones[zone_id]["register_state"] = "OPEN"
 
+            # Mark the zone as requesting conditioned air
+            set_zone_request(zone_id, True)
+
             print(f"{zone_id} register command: OPEN")
             print(f"Publish result: {result.rc}")
 
@@ -110,6 +149,9 @@ def on_message(client, userdata, message):
         ):
             client.publish(command_topic, "CLOSED")
             zones[zone_id]["register_state"] = "CLOSED"
+
+            # Clear the zone's conditioned air request
+            set_zone_request(zone_id, False)
 
             print(f"{zone_id} register command: CLOSED")
 
@@ -128,6 +170,9 @@ def on_message(client, userdata, message):
             result = client.publish(command_topic, "OPEN")
             zones[zone_id]["register_state"] = "OPEN"
 
+            # Mark the zone as requesting conditioned air
+            set_zone_request(zone_id, True)
+
             print(f"{zone_id} register command: OPEN")
             print(f"Publish result: {result.rc}")
 
@@ -138,7 +183,72 @@ def on_message(client, userdata, message):
             client.publish(command_topic, "CLOSED")
             zones[zone_id]["register_state"] = "CLOSED"
 
+            # Clear the zone's conditioned air request
+            set_zone_request(zone_id, False)
+
             print(f"{zone_id} register command: CLOSED")
+
+
+# ============================================================
+# HVAC Demand Management
+# ============================================================
+
+def hvac_demand_required():
+    """Determine whether enough zones are requesting conditioned air
+    to activate the HVAC system.
+
+    The HVAC system is requested when more than half of all
+    registered zones are requesting conditioned air."""
+
+    # Count the number of registered zones and active air requests
+    registered_count = registered_zones.bit_count()
+    request_count = zone_requests.bit_count()
+
+    # Temporary debugging output
+    print(f"Registered bitmap: {registered_zones:08b}")
+    print(f"Request bitmap:    {zone_requests:08b}")
+    print(f"Registered count: {registered_count}")
+    print(f"Request count: {request_count}")
+
+    # Prevent HVAC operation when no zones are registered
+    if registered_count == 0:
+        return False
+
+    # HVAC demand requires more than half of registered zones
+    return request_count * 2 > registered_count
+
+
+# ============================================================
+# Zone Request Bitmap Management
+# ============================================================
+
+def set_zone_request(zone_id, requesting):
+    """Update the request bitmap for a zone.
+
+    Each registered zone is assigned one bit in zone_requests.
+    A bit value of 1 means the zone is requesting conditioned air.
+    A bit value of 0 means the zone is not requesting conditioned air."""
+
+    global zone_requests
+
+    # Retrieve the bit position assigned to this zone
+    zone_bit = zones[zone_id]["bit"]
+
+    if requesting:
+        # Set the zone's bit to 1 to indicate a request for conditioned air
+        zone_requests |= (1 << zone_bit)
+    else:
+        # Clear the zone's bit to 0 because conditioned air is not needed
+        zone_requests &= ~(1 << zone_bit)
+
+    # Display all eight zone request bits for debugging
+    print(f"Zone requests: {zone_requests:08b}")
+
+    # Evaluate whether total zone demand requires HVAC operation
+    if hvac_demand_required():
+        print("HVAC demand: ON")
+    else:
+        print("HVAC demand: OFF")
 
 
 # ============================================================
@@ -157,6 +267,40 @@ client.loop_start()
 
 
 # ============================================================
+# Offline Zone Management
+# ============================================================
+
+def remove_offline_zones():
+    """Remove zones that have stopped communicating with the controller.
+
+    When a zone exceeds ZONE_TIMEOUT, its registration and request
+    bits are cleared so it no longer affects HVAC demand calculations."""
+
+    global registered_zones
+    global zone_requests
+
+    current_time = time.time()
+
+    for zone_id, zone in zones.items():
+
+        # Skip zones that are still communicating normally
+        if current_time - zone["last_seen"] < ZONE_TIMEOUT:
+            continue
+
+        zone_bit = zone["bit"]
+
+        # Clear the zone from the registered-zone bitmap
+        registered_zones &= ~(1 << zone_bit)
+
+        # Clear any outstanding conditioned-air request
+        zone_requests &= ~(1 << zone_bit)
+
+        # Reset the stored register state so the controller can
+        # reevaluate the zone when communication resumes
+        zone["register_state"] = "CLOSED"
+
+
+# ============================================================
 # Dashboard Routes
 # ============================================================
 @app.route("/")
@@ -169,6 +313,10 @@ def dashboard():
 
 @app.route("/api/status")
 def status():
+
+    # Remove timed-out zones from the active zone bitmap
+    remove_offline_zones()
+
     current_time = time.time()
 
     status_zones = {}
@@ -180,8 +328,15 @@ def status():
         }
 
     return jsonify({
-        "mode": MODE,
-        "zones": status_zones
+    "mode": MODE,
+
+    # Number of zones currently registered with the controller
+    "connected_zones": registered_zones.bit_count(),
+
+    # Whether the current zone requests require HVAC operation
+    "hvac_demand": hvac_demand_required(),
+
+    "zones": status_zones
     })
 
 @app.route("/api/zones/<zone_id>/setpoint/<action>", methods=["POST"])

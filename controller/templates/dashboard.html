@@ -35,17 +35,14 @@
 
 
         <!-- ==================================================
-             System Controls
-             ================================================== -->
-
+        System Controls
+        ================================================== -->
         <section class="system-panel">
-
             <div class="system-item">
                 <span class="label">MODE:</span>
-
                 <select id="mode">
-                    <option value="cooling">Cooling</option>
-                    <option value="heating">Heating</option>
+                <option value="cooling">Cooling</option>
+                <option value="heating">Heating</option>
                 </select>
             </div>
 
@@ -54,6 +51,15 @@
                 <span class="value">{{ zones|length }}</span>
             </div>
 
+            <div class="system-item">
+            <span class="label">HVAC DEMAND</span>
+
+            <span
+                id="hvac-demand"
+                class="value">
+                OFF
+            </span>
+            </div>
         </section>
 
 

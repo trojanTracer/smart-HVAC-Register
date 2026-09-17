@@ -15,6 +15,12 @@ async function updateDashboard() {
         // Keep the mode selector synchronized with the controller.
         document.getElementById("mode").value = data.mode.toLowerCase();
 
+        // Display whether current zone demand requires HVAC operation.
+        const hvacDemandElement = document.getElementById("hvac-demand");
+
+        if (hvacDemandElement)
+            hvacDemandElement.textContent = data.hvac_demand ? "ON" : "OFF";
+
         // Update the displayed state of each discovered zone.
         for (const [zoneId, zone] of Object.entries(data.zones)) {
             const statusElement =
@@ -66,6 +72,21 @@ async function updateDashboard() {
     } catch (error) {
         console.error("Dashboard update failed:", error);
     }
+
+    // Keep the mode selector synchronized with the controller.
+    document.getElementById("mode").value = data.mode.toLowerCase();
+
+    // Update the number of currently connected zones.
+    const connectedZonesElement = document.getElementById("connected-zones");
+
+    if (connectedZonesElement)
+        connectedZonesElement.textContent = data.connected_zones;
+
+    // Update the current HVAC demand state.
+    const hvacDemandElement = document.getElementById("hvac-demand");
+
+    if (hvacDemandElement) 
+        hvacDemandElement.textContent = data.hvac_demand ? "ON" : "OFF";
 }
 
 
