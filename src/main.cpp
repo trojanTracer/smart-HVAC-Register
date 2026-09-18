@@ -109,7 +109,7 @@ void setup() {
 
 
   // ----------------------------------------------------------
-  // MQTT Topics
+  // Initialize MQTT Topics
   // ----------------------------------------------------------
 
   temperatureTopic = "hvac/" + String(ZONE_ID) + "/temperature";
@@ -195,7 +195,7 @@ void loop() {
     temperatureString
   );
 
-  Serial.print("Published Temperature: ");
+  Serial.print("Publish " + String{ZONE_ID} +  " Temperature: ");
   Serial.print(temperatureString);
   Serial.println(" F");
 
