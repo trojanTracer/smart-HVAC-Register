@@ -1,11 +1,18 @@
 import paho.mqtt.client as mqtt
 from flask import Flask, render_template, jsonify, request
 import time
+import json
+import os
+
+
+ASSIGNMENTS_FILE = "device_assignments.json"
+LABELS_FILE = "zone_labels.json"
 
 
 # ==============================================================
 # MQTT Configuration 
 # ==============================================================
+
 BROKER = "broker.hivemq.com"
 PORT = 1883
 TEMPERATURE_TOPIC = "hvac/+/temperature"
@@ -33,6 +40,7 @@ zone_requests = 0b00000000
 # ==============================================================
 # Default HVAC Configuration 
 # ==============================================================
+
 DEFAULT_SETPOINT = 72.0
 DEADBAND = 2.0
 MODE = "HEATING"
@@ -50,8 +58,103 @@ ZONE_TIMEOUT = 10
 # Zones are added automatically when their first temperature
 # message is received.
 zones = {}
+zone_labels = {}
 
+# Maps physical device IDs to logical zone IDs.
+def load_device_assignments():
+    if not os.path.exists(ASSIGNMENTS_FILE):
+        print("No saved device assignments found.")
+        return {}
+
+    try:
+        with open(ASSIGNMENTS_FILE, "r") as file:
+            assignments = json.load(file)
+
+        print(f"Loaded device assignments: {assignments}")
+        return assignments
+
+    except (json.JSONDecodeError, OSError) as error:
+        print(f"Failed to load device assignments: {error}")
+        return {}
+
+
+def save_device_assignments():
+    try:
+        with open(ASSIGNMENTS_FILE, "w") as file:
+            json.dump(device_assignments, file, indent=4)
+
+        print("Device assignments saved.")
+
+    except OSError as error:
+        print(f"Failed to save device assignments: {error}")
+
+
+def load_zone_labels():
+    if not os.path.exists(LABELS_FILE):
+        print("No saved zone labels found.")
+        return {}
+
+    try:
+        with open(LABELS_FILE, "r") as file:
+            labels = json.load(file)
+
+        print(f"Loaded zone labels: {labels}")
+        return labels
+
+    except (json.JSONDecodeError, OSError) as error:
+        print(f"Failed to load zone labels: {error}")
+        return {}
+
+
+def save_zone_labels():
+    try:
+        with open(LABELS_FILE, "w") as file:
+            json.dump(zone_labels, file, indent=4)
+
+        print("Zone labels saved.")
+
+    except OSError as error:
+        print(f"Failed to save zone labels: {error}")
+
+
+device_assignments = load_device_assignments()
+zone_labels = load_zone_labels()
 app = Flask(__name__)
+
+# ============================================================
+# Dynamically allocate a device to a zone number
+# ============================================================
+def assign_zone(device_id):
+    # Return an existing assignment.
+    if device_id in device_assignments:
+        zone_id = device_assignments[device_id]
+
+        # Create a default label if this zone does not have one
+        if zone_id not in zone_labels:
+            zone_labels[zone_id] = zone_id.capitalize()
+            save_zone_labels()
+
+        return zone_id
+
+    used_zones = set(device_assignments.values())
+
+    # Find the first available zone.
+    for zone_number in range(1, MAX_ZONES + 1):
+        zone_id = f"zone{zone_number}"
+
+        if zone_id not in used_zones:
+            device_assignments[device_id] = zone_id
+
+            # Give newly discovered zones a default label
+            zone_labels[zone_id] = zone_id.capitalize()
+
+            # Save the new zone assignments
+            save_device_assignments()
+            save_zone_labels()
+
+            return zone_id
+
+    return None
 
 
 # ============================================================
@@ -78,12 +181,20 @@ def on_message(client, userdata, message):
     if message.topic == "hvac/discovery":
         device_id = message.payload.decode()
 
-        print(f"New device discovered: {device_id}")
+        print(f"Device discovery request: {device_id}")
+
+        assigned_zone = assign_zone(device_id)
+
+        if assigned_zone is None:
+            print(f"Assignment rejected for {device_id}: no zones available")
+            return
 
         assignment_topic = f"hvac/assignment/{device_id}"
-        assigned_zone = "zone1"
 
-        client.publish(assignment_topic, assigned_zone)
+        client.publish(
+            assignment_topic,
+            assigned_zone
+        )
 
         print(f"Assigned {device_id} -> {assigned_zone}")
         return
@@ -328,6 +439,7 @@ def dashboard():
         "dashboard.html",
         zones = zones,
         mode = MODE,
+        zone_labels = zone_labels,
     )
 
 @app.route("/api/status")
@@ -343,6 +455,7 @@ def status():
     for zone_id, zone in zones.items():
         status_zones[zone_id] = {
             **zone,
+            "label": zone_labels.get(zone_id, zone_id.capitalize()),
             "online": (current_time - zone["last_seen"]) < ZONE_TIMEOUT
         }
 
@@ -378,6 +491,32 @@ def change_setpoint(zone_id, action):
         "setpoint": zones[zone_id]["setpoint"]
     })
 
+@app.route("/api/zones/<zone_id>/label", methods=["POST"])
+def change_zone_label(zone_id):
+
+    if zone_id not in zones:
+        return jsonify({"error": "Zone not found"}), 404
+
+    data = request.get_json()
+    new_label = data.get("label", "").strip()
+
+    if not new_label:
+        return jsonify({"error": "Label cannot be empty"}), 400
+
+    if len(new_label) > 30:
+        return jsonify({"error": "Label is too long"}), 400
+
+    zone_labels[zone_id] = new_label
+    save_zone_labels()
+
+    print(f"{zone_id} renamed to: {new_label}")
+
+    return jsonify({
+        "success": True,
+        "zone": zone_id,
+        "label": new_label
+    })
+
 @app.route("/api/mode", methods=["POST"])
 def set_mode():
     global MODE
@@ -396,7 +535,6 @@ def set_mode():
         "success": True,
         "mode": MODE
     })
-
 
 # ============================================================
 # Start Web Server

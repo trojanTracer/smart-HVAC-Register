@@ -11,7 +11,11 @@
 // ==================================================
 
 #define USE_DYNAMIC_ID true
+#define USE_SIMULATED_DEVICE_ID true
 
+#if USE_SIMULATED_DEVICE_ID
+  const char* SIMULATED_DEVICE_ID = "device1";
+#endif
 
 // ============================================================
 // Hardware Configuration
@@ -149,7 +153,14 @@ void setup() {
   Serial.println(WiFi.localIP());
 
   //Get the device identity
-  device_ID = WiFi.macAddress();
+  #if USE_SIMULATED_DEVICE_ID
+    device_ID = SIMULATED_DEVICE_ID;
+  #else
+    device_ID = WiFi.macAddress();
+  #endif
+
+Serial.print("Device ID: ");
+Serial.println(device_ID);
 
   Serial.print("Device ID: ");
   Serial.println(device_ID);

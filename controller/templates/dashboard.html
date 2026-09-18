@@ -78,15 +78,27 @@
             <div class="zone-card">
 
                 <div class="zone-header">
-                    <h3>{{ zone_id|upper }}</h3>
+                    <div class="zone-title">
+                        <div class="zone-label-row">
+                            <h3 id="label-{{ zone_id }}">
+                                {{ zone_labels.get(zone_id, zone_id|capitalize) }}
+                            </h3>
+                            <button class="edit-label-button" 
+                            onclick="editZoneLabel('{{ zone_id }}')"
+                            title="Rename zone"> ✎
+                            </button>
+                        </div>
 
-                    <span
-                        class="zone-online"
-                        id="status-{{ zone_id }}"
-                    >
+                        <span class="zone-id">
+                            {{ zone_id|upper }}
+                        </span>
+                    </div>
+
+                    <span class="zone-online" id="status-{{ zone_id }}">
                         <span class="status-dot"></span>
                         <span class="status-text">ONLINE</span>
                     </span>
+
                 </div>
 
 

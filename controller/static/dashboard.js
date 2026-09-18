@@ -15,6 +15,10 @@ async function updateDashboard() {
         // Keep the mode selector synchronized with the controller.
         document.getElementById("mode").value = data.mode.toLowerCase();
 
+        // Keep updating the zone label
+        const labelElement = document.getElementById(`label-${zoneId}`);
+        if (labelElement) labelElement.textContent = zone.label;
+
         // Display whether current zone demand requires HVAC operation.
         const hvacDemandElement = document.getElementById("hvac-demand");
 
@@ -87,6 +91,59 @@ async function updateDashboard() {
 
     if (hvacDemandElement) 
         hvacDemandElement.textContent = data.hvac_demand ? "ON" : "OFF";
+}
+
+
+async function editZoneLabel(zoneId) {
+
+    const labelElement = document.getElementById(`label-${zoneId}`);
+
+    const currentLabel = labelElement.textContent.trim();
+
+    const newLabel = prompt(
+        "Enter a new name for this zone:",
+        currentLabel
+    );
+
+    // User pressed Cancel.
+    if (newLabel === null) {
+        return;
+    }
+
+    const trimmedLabel = newLabel.trim();
+
+    if (!trimmedLabel) {
+        alert("Zone label cannot be empty.");
+        return;
+    }
+
+    try {
+        const response = await fetch(
+            `/api/zones/${zoneId}/label`,
+            {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json"
+                },
+                body: JSON.stringify({
+                    label: trimmedLabel
+                })
+            }
+        );
+
+        const data = await response.json();
+
+        if (!response.ok) {
+            alert(data.error || "Unable to rename zone.");
+            return;
+        }
+
+        labelElement.textContent = data.label;
+
+    } catch (error) {
+        console.error("Failed to rename zone:", error);
+        alert("Unable to communicate with the controller.");
+    }
 }
 
 

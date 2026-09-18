@@ -308,3 +308,40 @@ h1 {
         border-bottom: 1px solid #334155;
     }
 }
+
+
+/* ============================================================
+   Zone labels
+   ============================================================ */
+.zone-title {
+    display: flex;
+    flex-direction: column;
+}
+
+.zone-label-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.zone-label-row h3 {
+    margin: 0;
+}
+
+.zone-id {
+    font-size: 0.75rem;
+    opacity: 0.6;
+    margin-top: 2px;
+}
+
+.edit-label-button {
+    border: none;
+    background: transparent;
+    cursor: pointer;
+    font-size: 1rem;
+    opacity: 0.6;
+}
+
+.edit-label-button:hover {
+    opacity: 1;
+}
