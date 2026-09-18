@@ -62,6 +62,9 @@ def on_connect(client, userdata, flags, reason_code, properties):
 
     print(f"Connected to MQTT broker: {reason_code}")
 
+    client.subscribe("hvac/discovery")
+    print("Subscribed to: hvac/discovery")
+
     client.subscribe(TEMPERATURE_TOPIC)
     print(f"Subscribed to {TEMPERATURE_TOPIC}")
 
@@ -69,6 +72,22 @@ def on_connect(client, userdata, flags, reason_code, properties):
 def on_message(client, userdata, message):
     """Process temperature updates and control the zone register."""
     global registered_zones
+
+
+    # A new zone is being discovered
+    if message.topic == "hvac/discovery":
+        device_id = message.payload.decode()
+
+        print(f"New device discovered: {device_id}")
+
+        assignment_topic = f"hvac/assignment/{device_id}"
+        assigned_zone = "zone1"
+
+        client.publish(assignment_topic, assigned_zone)
+
+        print(f"Assigned {device_id} -> {assigned_zone}")
+        return
+
 
     # Extract the zone ID from a topic such as:
     # hvac/zone1/temperature
