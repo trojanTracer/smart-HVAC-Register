@@ -6,3 +6,6 @@
 .venv/
 device_assignments.json
 zone_labels.json
+
+# Device authentication secrets
+security/device_secrets.json
