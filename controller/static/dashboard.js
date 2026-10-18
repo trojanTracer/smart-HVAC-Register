@@ -2,6 +2,7 @@
 // Dashboard Updates
 // ============================================================
 
+
 async function updateDashboard() {
     try {
         const response = await fetch("/api/status");
@@ -12,86 +13,92 @@ async function updateDashboard() {
 
         const data = await response.json();
 
-        // Keep the mode selector synchronized with the controller.
-        document.getElementById("mode").value = data.mode.toLowerCase();
+        // Synchronize the HVAC mode selector.
+        document.getElementById("mode").value =
+            data.mode.toLowerCase();
 
-        // Keep updating the zone label
-        const labelElement = document.getElementById(`label-${zoneId}`);
-        if (labelElement) labelElement.textContent = zone.label;
+        // Update connected zone count.
+        const connectedZonesElement =
+            document.getElementById("connected-zones");
 
-        // Display whether current zone demand requires HVAC operation.
-        const hvacDemandElement = document.getElementById("hvac-demand");
+        if (connectedZonesElement) {
+            connectedZonesElement.textContent = data.connected_zones;
+        }
 
-        if (hvacDemandElement)
-            hvacDemandElement.textContent = data.hvac_demand ? "ON" : "OFF";
+        // Update HVAC demand.
+        const hvacDemandElement =
+            document.getElementById("hvac-demand");
 
-        // Update the displayed state of each discovered zone.
+        if (hvacDemandElement) {
+            hvacDemandElement.textContent =
+                data.hvac_demand ? "ON" : "OFF";
+        }
+
+        // Update each zone.
         for (const [zoneId, zone] of Object.entries(data.zones)) {
+
+            // Update zone label.
+            const labelElement =
+                document.getElementById(`label-${zoneId}`);
+
+            if (labelElement) {
+                labelElement.textContent = zone.label;
+            }
+
+            // Update connectivity status.
             const statusElement =
                 document.getElementById(`status-${zoneId}`);
 
-            const setpointElement =
-                document.getElementById(`setpoint-${zoneId}`);
-
-            const temperatureElement =
-                document.getElementById(`temperature-${zoneId}`);
-
-            const registerElement =
-                document.getElementById(`register-${zoneId}`);
-
-            // Update zone connectivity status.
             if (statusElement) {
                 const statusText =
                     statusElement.querySelector(".status-text");
 
-                if (zone.online) {
-                    statusText.textContent = "ONLINE";
-                    statusElement.classList.remove("offline");
-                } else {
-                    statusText.textContent = "OFFLINE";
-                    statusElement.classList.add("offline");
+                if (statusText) {
+                    statusText.textContent =
+                        zone.online ? "ONLINE" : "OFFLINE";
                 }
+
+                statusElement.classList.toggle(
+                    "offline", !zone.online
+                );
             }
 
-            // Update zone setpoint.
+            // Update setpoint.
+            const setpointElement =
+                document.getElementById(`setpoint-${zoneId}`);
+
             if (setpointElement) {
                 setpointElement.textContent =
                     `${zone.setpoint.toFixed(1)}°F`;
             }
 
-            // Update current temperature.
+            // Update temperature.
+            const temperatureElement =
+                document.getElementById(`temperature-${zoneId}`);
+
             if (temperatureElement) {
                 temperatureElement.textContent =
                     zone.temperature.toFixed(1);
             }
 
-            // Update register state and its corresponding CSS class.
+            // Update register state.
+            const registerElement =
+                document.getElementById(`register-${zoneId}`);
+
             if (registerElement) {
-                registerElement.textContent = zone.register_state;
+                registerElement.textContent =
+                    zone.register_state;
 
                 registerElement.className =
                     `register ${zone.register_state.toLowerCase()}`;
             }
         }
+
     } catch (error) {
         console.error("Dashboard update failed:", error);
     }
-
-    // Keep the mode selector synchronized with the controller.
-    document.getElementById("mode").value = data.mode.toLowerCase();
-
-    // Update the number of currently connected zones.
-    const connectedZonesElement = document.getElementById("connected-zones");
-
-    if (connectedZonesElement)
-        connectedZonesElement.textContent = data.connected_zones;
-
-    // Update the current HVAC demand state.
-    const hvacDemandElement = document.getElementById("hvac-demand");
-
-    if (hvacDemandElement) 
-        hvacDemandElement.textContent = data.hvac_demand ? "ON" : "OFF";
 }
+
 
 
 async function editZoneLabel(zoneId) {
