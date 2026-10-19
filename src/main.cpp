@@ -9,7 +9,6 @@
 // ==================================================
 // Device Identification Mode
 // ==================================================
-
 #define USE_DYNAMIC_ID true
 #define USE_SIMULATED_DEVICE_ID true
 
@@ -20,7 +19,6 @@
 // ============================================================
 // Hardware Configuration
 // ============================================================
-
 #define ONE_WIRE_BUS 4
 #define SERVO_PIN 18
 
@@ -36,7 +34,6 @@ String zone_ID;    // Logical zone assigned by controller
 // ============================================================
 // Wi-Fi Configuration
 // ============================================================
-
 const char* WIFI_SSID = "Wokwi-GUEST";
 const char* WIFI_PASSWORD = "";
 
@@ -46,7 +43,6 @@ WiFiClient wifiClient;
 // ============================================================
 // MQTT Configuration
 // ============================================================
-
 const char* MQTT_SERVER = "broker.hivemq.com";
 const int MQTT_PORT = 1883;
 
@@ -61,7 +57,6 @@ String assignmentTopic;
 // ============================================================
 // Temperature Sensor
 // ============================================================
-
 OneWire oneWire(ONE_WIRE_BUS);
 DallasTemperature sensors(&oneWire);
 
@@ -69,14 +64,12 @@ DallasTemperature sensors(&oneWire);
 // ============================================================
 // Register Servo
 // ============================================================
-
 Servo registerServo;
 
 
 // ============================================================
 // MQTT Callback
 // ============================================================
-
 void mqttCallback(char* topic, byte* payload, unsigned int length) {
   String command = "";
 
@@ -129,7 +122,6 @@ void mqttCallback(char* topic, byte* payload, unsigned int length) {
 // ============================================================
 // Setup
 // ============================================================
-
 void setup() {
   Serial.begin(115200);
 
@@ -137,7 +129,6 @@ void setup() {
   // ----------------------------------------------------------
   // Wi-Fi Connection
   // ----------------------------------------------------------
-
   WiFi.begin(WIFI_SSID, WIFI_PASSWORD, 6);
   Serial.println("Connecting to WiFi");
 
@@ -190,7 +181,6 @@ Serial.println(device_ID);
   // ----------------------------------------------------------
   // MQTT Connection
   // ----------------------------------------------------------
-
   mqttClient.setServer(MQTT_SERVER, MQTT_PORT);
   mqttClient.setCallback(mqttCallback);
 
@@ -235,7 +225,6 @@ Serial.println(device_ID);
   // ----------------------------------------------------------
   // Hardware Initialization
   // ----------------------------------------------------------
-
   sensors.begin();
 
   registerServo.attach(SERVO_PIN);
@@ -248,7 +237,6 @@ Serial.println(device_ID);
 // ============================================================
 // Main Loop
 // ============================================================
-
 void loop() {
 
   // Report a lost MQTT connection.
@@ -273,7 +261,6 @@ void loop() {
   // ----------------------------------------------------------
   // Temperature Reading and Publishing
   // ----------------------------------------------------------
-
   sensors.requestTemperatures();
 
   float temperatureF = sensors.getTempFByIndex(0);

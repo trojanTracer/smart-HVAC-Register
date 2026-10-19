@@ -12,7 +12,6 @@ LABELS_FILE = "zone_labels.json"
 # ==============================================================
 # MQTT Configuration 
 # ==============================================================
-
 BROKER = "broker.hivemq.com"
 PORT = 1883
 TEMPERATURE_TOPIC = "hvac/+/temperature"
@@ -22,7 +21,6 @@ COMMAND_TOPIC = "hvac/{zone_id}/register_state"
 # ============================================================
 # Controller Zone Capacity
 # ============================================================
-
 # Maximum number of zones supported by the controller.
 # Each zone occupies one bit in the 8-bit zone state bitmaps.
 MAX_ZONES = 8
@@ -40,7 +38,6 @@ zone_requests = 0b00000000
 # ==============================================================
 # Default HVAC Configuration 
 # ==============================================================
-
 DEFAULT_SETPOINT = 72.0
 DEADBAND = 2.0
 MODE = "HEATING"

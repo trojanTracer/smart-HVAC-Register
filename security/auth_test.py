@@ -1,78 +1,102 @@
-import secrets
+
+import json
 import hmac
 import hashlib
+import secrets
+from pathlib import Path
 
 # ============================================================
-# Simulated Device Credentials
+# Device Credential Registry
 # ============================================================
 
-# For this standalone test, both sides already know the secret.
-# Production devices will each have their own unique secret.
-device_id = "device1"
-device_secret = secrets.token_bytes(32)
+SECRETS_FILE = Path(__file__).with_name("device_secrets.json")
+
+
+def load_device_secrets():
+    with open(SECRETS_FILE, "r") as file:
+        return json.load(file)
+
 
 # ============================================================
-# Controller: Generate Authentication Challenge
+# Device Authentication
 # ============================================================
 
-challenge = secrets.token_bytes(32)
+def authenticate_device(device_id, device_secret, registry):
 
-print(f"Device requesting authentication: {device_id}")
-print(f"Controller challenge: {challenge.hex()}")
+    # Reject devices not in the trusted registry
+    if device_id not in registry:
+        return False
 
-# ============================================================
-# ESP32: Calculate Challenge Response
-# ============================================================
+    # Controller generates a fresh challenge
+    challenge = secrets.token_bytes(32)
 
-# Include the device identity in the authenticated message.
-message = challenge + device_id.encode()
+    # Simulated ESP32 calculates its response
+    message = challenge + device_id.encode()
 
-response = hmac.new(
-    device_secret,
-    message,
-    hashlib.sha256
-).digest()
+    response = hmac.new(
+        device_secret,
+        message,
+        hashlib.sha256
+    ).digest()
 
-print(f"Device response: {response.hex()}")
+    # Controller retrieves its trusted secret
+    trusted_secret = bytes.fromhex(registry[device_id])
 
-# ============================================================
-# Controller: Verify Device Response
-# ============================================================
+    # Controller independently calculates the expected response
+    expected_response = hmac.new(
+        trusted_secret,
+        message,
+        hashlib.sha256
+    ).digest()
 
-expected_response = hmac.new(
-    device_secret,
-    message,
-    hashlib.sha256
-).digest()
+    return hmac.compare_digest(response, expected_response)
 
-authenticated = hmac.compare_digest(
-    response,
-    expected_response
-)
-
-if authenticated:
-    print("Authentication successful!")
-else:
-    print("Authentication failed!")
 
 # ============================================================
-# Simulate an Unauthorized Device
+# Authentication Tests
 # ============================================================
 
-attacker_secret = secrets.token_bytes(32)
+def main():
 
-attacker_response = hmac.new(
-    attacker_secret,
-    message,
-    hashlib.sha256
-).digest()
+    registry = load_device_secrets()
 
-attacker_authenticated = hmac.compare_digest(
-    attacker_response,
-    expected_response
-)
+    print("=== Smart HVAC Device Authentication ===")
 
-if attacker_authenticated:
-    print("Unauthorized device accepted!")
-else:
-    print("Unauthorized device rejected!")
+    # Test 1: All registered devices authenticate successfully
+    for device_id in ["device1", "device2", "device3"]:
+
+        device_secret = bytes.fromhex(registry[device_id])
+
+        result = authenticate_device(
+            device_id,
+            device_secret,
+            registry
+        )
+
+        print(f"{device_id}: {'PASS' if result else 'FAIL'}")
+
+    # Test 2: Unknown device
+    unknown_secret = secrets.token_bytes(32)
+
+    result = authenticate_device(
+        "device99",
+        unknown_secret,
+        registry
+    )
+
+    print(f"Unknown device rejected: {not result}")
+
+    # Test 3: Registered device with incorrect secret
+    incorrect_secret = secrets.token_bytes(32)
+
+    result = authenticate_device(
+        "device1",
+        incorrect_secret,
+        registry
+    )
+
+    print(f"Incorrect secret rejected: {not result}")
+
+
+if __name__ == "__main__":
+    main()
