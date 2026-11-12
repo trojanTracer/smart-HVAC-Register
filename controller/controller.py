@@ -1,13 +1,19 @@
 import paho.mqtt.client as mqtt
 from flask import Flask, render_template, jsonify, request
+from pathlib import Path
 import time
 import json
 import os
+import hmac
+import hashlib
+import secrets
 
 
 ASSIGNMENTS_FILE = "device_assignments.json"
 LABELS_FILE = "zone_labels.json"
 
+SECRETS_FILE = Path(__file__).resolve().parent.parent / "security" / "device_secrets.json"
+CHALLENGE_TIMEOUT = 30
 
 # ==============================================================
 # MQTT Configuration 
@@ -45,7 +51,7 @@ MODE = "HEATING"
 
 # A zone is considered offline if no temperature update is
 # received within this number of seconds
-ZONE_TIMEOUT = 10
+ZONE_TIMEOUT = 75
 
 
 # ============================================================
@@ -56,8 +62,36 @@ ZONE_TIMEOUT = 10
 # message is received.
 zones = {}
 zone_labels = {}
+pending_challenges = {}
+authenticated_devices = set()
 
 # Maps physical device IDs to logical zone IDs.
+def load_device_secrets():
+    try:
+        with open(SECRETS_FILE, "r") as file:
+            credentials = json.load(file)
+
+        if not isinstance(credentials, dict):
+            raise ValueError("Invalid credentials format")
+
+        for device_id, secret in credentials.items():
+            if (
+                not isinstance(device_id, str)
+                or not isinstance(secret, str)
+                or len(secret) != 64
+            ):
+                raise ValueError("Invalid device credential")
+
+            bytes.fromhex(secret)
+
+        print(f"Loaded credentials for {len(credentials)} devices.")
+        return credentials
+
+    except (OSError, ValueError) as error:
+        raise RuntimeError(
+            f"Unable to load device credentials: {error}"
+        ) from error
+
 def load_device_assignments():
     if not os.path.exists(ASSIGNMENTS_FILE):
         print("No saved device assignments found.")
@@ -73,7 +107,6 @@ def load_device_assignments():
     except (json.JSONDecodeError, OSError) as error:
         print(f"Failed to load device assignments: {error}")
         return {}
-
 
 def save_device_assignments():
     try:
@@ -114,6 +147,7 @@ def save_zone_labels():
         print(f"Failed to save zone labels: {error}")
 
 
+device_secrets = load_device_secrets()
 device_assignments = load_device_assignments()
 zone_labels = load_zone_labels()
 app = Flask(__name__)
@@ -155,18 +189,72 @@ def assign_zone(device_id):
 
 
 # ============================================================
+# Device Authentication
+# ============================================================
+def create_challenge(device_id):
+    if device_id not in device_secrets:
+        print(f"Authentication rejected: unknown device {device_id}")
+        return None
+
+    if device_id in pending_challenges:
+        print(f"Challenge already pending for {device_id}")
+        return None
+
+    challenge = secrets.token_hex(32)
+
+    pending_challenges[device_id] = {
+        "challenge": challenge,
+        "expires": time.monotonic() + CHALLENGE_TIMEOUT
+    }
+
+    return challenge
+
+
+def verify_device(device_id, response):
+    pending = pending_challenges.pop(device_id, None)
+
+    if pending is None:
+        print(f"Authentication rejected: no challenge for {device_id}")
+        return False
+
+    if time.monotonic() > pending["expires"]:
+        print(f"Authentication rejected: expired challenge for {device_id}")
+        return False
+
+    secret = device_secrets.get(device_id)
+
+    if secret is None:
+        return False
+
+    expected = hmac.new(
+        bytes.fromhex(secret),
+        pending["challenge"].encode("utf-8"),
+        hashlib.sha256
+    ).hexdigest()
+
+    if not hmac.compare_digest(expected, response):
+        print(f"Authentication failed for {device_id}")
+        return False
+
+    authenticated_devices.add(device_id)
+
+    print(f"Authentication successful for {device_id}")
+    return True
+
+
+# ============================================================
 # MQTT Callbacks
 # ============================================================
 def on_connect(client, userdata, flags, reason_code, properties):
-    """Subscribe to zone temperature updates after connecting to MQTT."""
+    """Subscribe to device authentication and temperature topics."""
 
     print(f"Connected to MQTT broker: {reason_code}")
 
     client.subscribe("hvac/discovery")
-    print("Subscribed to: hvac/discovery")
-
+    client.subscribe("hvac/auth/response/+")
     client.subscribe(TEMPERATURE_TOPIC)
-    print(f"Subscribed to {TEMPERATURE_TOPIC}")
+
+    print("Subscribed to device discovery, authentication, and temperatures")
 
 
 def on_message(client, userdata, message):
@@ -175,25 +263,45 @@ def on_message(client, userdata, message):
 
 
     # A new zone is being discovered
+    # A device is requesting registration
     if message.topic == "hvac/discovery":
         device_id = message.payload.decode()
 
         print(f"Device discovery request: {device_id}")
 
+        challenge = create_challenge(device_id)
+
+        if challenge is None:
+            return
+
+        challenge_topic = f"hvac/auth/challenge/{device_id}"
+
+        client.publish(challenge_topic, challenge)
+
+        print(f"Authentication challenge sent to {device_id}")
+        return
+
+
+    # A device is responding to an authentication challenge
+    if message.topic.startswith("hvac/auth/response/"):
+        device_id = message.topic.split("/")[-1]
+        response = message.payload.decode()
+
+        if not verify_device(device_id, response):
+            print(f"Device registration denied: {device_id}")
+            return
+
         assigned_zone = assign_zone(device_id)
 
         if assigned_zone is None:
-            print(f"Assignment rejected for {device_id}: no zones available")
+            print(f"No available zones for {device_id}")
             return
 
         assignment_topic = f"hvac/assignment/{device_id}"
 
-        client.publish(
-            assignment_topic,
-            assigned_zone
-        )
+        client.publish(assignment_topic, assigned_zone)
 
-        print(f"Assigned {device_id} -> {assigned_zone}")
+        print(f"Authenticated and assigned {device_id} -> {assigned_zone}")
         return
 
 
@@ -202,10 +310,24 @@ def on_message(client, userdata, message):
     topic_parts = message.topic.split("/");
     zone_id = topic_parts[1];
 
+
+    # Only accept temperatures for zones belonging
+    # to devices authenticated during this session.
+    authorized_zones = {
+        device_assignments[device_id]
+        for device_id in authenticated_devices
+        if device_id in device_assignments
+    }
+
+    if zone_id not in authorized_zones:
+        print(f"Rejected temperature from unauthorized zone: {zone_id}")
+        return
+
+
     temperature = float(message.payload.decode())
 
 
-    # Automatically register a zone when it publishes for the first time
+    # Automatically register a zone when it publishes for the first time    
     if zone_id not in zones:
 
         # Check if zone capacity has been reached

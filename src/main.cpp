@@ -4,6 +4,7 @@
 #include <ESP32Servo.h>
 #include <WiFi.h>
 #include <PubSubClient.h>
+#include <mbedtls/md.h>
 
 
 // ==================================================
@@ -15,6 +16,16 @@
 #if USE_SIMULATED_DEVICE_ID
   const char* SIMULATED_DEVICE_ID = "device1";
 #endif
+
+
+// ==================================================
+// Device Authentication
+// ==================================================
+const char* DEVICE_SECRET = "57fd5e3c1e475b59437a21d3b4f4f4e523552db799cfc3b5c126458019fe50b5";
+
+String challengeTopic;
+String responseTopic;
+
 
 // ============================================================
 // Hardware Configuration
@@ -62,20 +73,107 @@ DallasTemperature sensors(&oneWire);
 
 
 // ============================================================
+// Temperature Publishing Configuration
+// ============================================================
+const float TEMPERATURE_CHANGE_THRESHOLD = 1.0;
+const unsigned long HEARTBEAT_INTERVAL = 30000;
+const unsigned long SENSOR_READ_INTERVAL = 1000;
+
+float lastPublishedTemperature = NAN;
+
+unsigned long lastPublishTime = 0;
+unsigned long lastSensorReadTime = 0;
+
+
+// ============================================================
 // Register Servo
 // ============================================================
 Servo registerServo;
 
 
 // ============================================================
+// HMAC Calculations
+// ============================================================
+String calculateHMAC(const String& challenge) {
+
+  // Convert the 256-bit hexadecimal secret into 32 bytes
+  uint8_t key[32];
+
+  for (int i = 0; i < 32; i++) {
+    String byteString = String(DEVICE_SECRET).substring(
+      i * 2, i * 2 + 2
+    );
+
+    key[i] = (uint8_t)strtoul(
+      byteString.c_str(), nullptr, 16
+    );
+  }
+
+  unsigned char output[32];
+
+  const mbedtls_md_info_t* mdInfo =
+      mbedtls_md_info_from_type(MBEDTLS_MD_SHA256);
+
+  int result = mbedtls_md_hmac(
+      mdInfo,
+      key,
+      sizeof(key),
+      (const unsigned char*)challenge.c_str(),
+      challenge.length(),
+      output
+  );
+
+  if (result != 0) {
+    Serial.println("HMAC calculation failed");
+    return "";
+  }
+
+  // Convert the resulting HMAC into hexadecimal
+  char hexOutput[65];
+
+  for (int i = 0; i < 32; i++) {
+    sprintf(hexOutput + (i * 2), "%02x", output[i]);
+  }
+
+  hexOutput[64] = '\0';
+
+  return String(hexOutput);
+}
+
+
+// ============================================================
 // MQTT Callback
 // ============================================================
 void mqttCallback(char* topic, byte* payload, unsigned int length) {
+
+  Serial.print("Received MQTT message on: ");
+  Serial.println(topic);
   String command = "";
 
   // Convert the MQTT payload into a String.
   for (unsigned int i = 0; i < length; i++) {
     command += (char)payload[i];
+  }
+
+  // Respond to an authentication challenge
+  if (String(topic) == challengeTopic) {
+
+    Serial.println("Authentication challenge received");
+
+    String response = calculateHMAC(command);
+
+    if (response.length() != 64) {
+      Serial.println("Authentication response failed");
+      return;
+    }
+
+    mqttClient.publish(
+      responseTopic.c_str(),
+      response.c_str()
+    );
+
+    Serial.println("Authentication response sent");
+    return;
   }
 
   Serial.print("MQTT command received: ");
@@ -108,11 +206,11 @@ void mqttCallback(char* topic, byte* payload, unsigned int length) {
 
 
   // Move the register servo based on the controller command.
-  if (command == "OPEN") {
+  if (String(topic) == registerTopic && command == "OPEN") {
     registerServo.write(90);
     Serial.println("Register: OPEN");
   }
-  else if (command == "CLOSED") {
+  else if (String(topic) == registerTopic && command == "CLOSED") {
     registerServo.write(0);
     Serial.println("Register: CLOSED");
   }
@@ -150,14 +248,16 @@ void setup() {
     device_ID = WiFi.macAddress();
   #endif
 
-Serial.print("Device ID: ");
-Serial.println(device_ID);
+  Serial.print("Device ID: ");
+  Serial.println(device_ID);
 
   Serial.print("Device ID: ");
   Serial.println(device_ID);
 
   //Populate the MQTT topic after Device ID is successful
   assignmentTopic = "hvac/assignment/" + device_ID;
+  challengeTopic = "hvac/auth/challenge/" + device_ID;
+  responseTopic = "hvac/auth/response/" + device_ID;
 
   Serial.print("Assignment topic: ");
   Serial.println(assignmentTopic);
@@ -182,6 +282,7 @@ Serial.println(device_ID);
   // MQTT Connection
   // ----------------------------------------------------------
   mqttClient.setServer(MQTT_SERVER, MQTT_PORT);
+  mqttClient.setBufferSize(256);
   mqttClient.setCallback(mqttCallback);
 
   Serial.println();
@@ -196,6 +297,21 @@ Serial.println(device_ID);
 
     #if USE_DYNAMIC_ID
       mqttClient.subscribe(assignmentTopic.c_str());
+      mqttClient.subscribe(challengeTopic.c_str());
+
+      Serial.println("Waiting for MQTT subscriptions...");
+
+      unsigned long startTime = millis();
+
+      while (millis() - startTime < 1000) {
+        mqttClient.loop();
+        delay(10);
+      }
+
+    mqttClient.publish(discoveryTopic.c_str(), device_ID.c_str());
+
+    Serial.print("Discovery request sent: ");
+    Serial.println(device_ID);
 
       Serial.print("Subscribed to assignment topic: ");
       Serial.println(assignmentTopic);
@@ -261,25 +377,49 @@ void loop() {
   // ----------------------------------------------------------
   // Temperature Reading and Publishing
   // ----------------------------------------------------------
+  // Read the temperature sensor once per second
+  unsigned long currentTime = millis();
+
+  if (currentTime - lastSensorReadTime < SENSOR_READ_INTERVAL)
+    return;
+
+  lastSensorReadTime = currentTime;
+
   sensors.requestTemperatures();
 
   float temperatureF = sensors.getTempFByIndex(0);
 
-  char temperatureString[8];
-  dtostrf(temperatureF, 1, 2, temperatureString);
+  // Reject invalid sensor readings
+  if (temperatureF == DEVICE_DISCONNECTED_F || isnan(temperatureF)) {
+    Serial.println("Invalid temperature reading");
+    return;
+  }
 
-  bool published = mqttClient.publish(
-    temperatureTopic.c_str(),
-    temperatureString
-  );
+  // Determine whether publication is necessary
+  bool firstReading = isnan(lastPublishedTemperature);
 
-  // Print error message if failure to publish temperature reading
-  if (!published)
-    Serial.println("ERROR: Temperature publish failed");
+  bool temperatureChanged = !firstReading && fabs(temperatureF - lastPublishedTemperature) >= TEMPERATURE_CHANGE_THRESHOLD;
 
-  Serial.print("Publish " + String{zone_ID} +  " Temperature: ");
-  Serial.print(temperatureString);
-  Serial.println(" F");
+  bool heartbeatDue = currentTime - lastPublishTime >= HEARTBEAT_INTERVAL;
 
-  delay(100);
+  if (firstReading || temperatureChanged || heartbeatDue) {
+    char temperatureString[16];
+    dtostrf(temperatureF, 1, 2, temperatureString);
+
+    bool published = mqttClient.publish( temperatureTopic.c_str(), temperatureString);
+
+    if (published) {
+        lastPublishedTemperature = temperatureF;
+        lastPublishTime = millis();
+
+        Serial.print("Published ");
+        Serial.print(zone_ID);
+        Serial.print(" temperature: ");
+        Serial.print(temperatureString);
+        Serial.println(" F");
+    }
+    else {
+        Serial.println("ERROR: Temperature publish failed");
+    }
+  }
 }
