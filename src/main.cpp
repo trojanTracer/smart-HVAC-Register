@@ -127,6 +127,56 @@ void mqttCallback(char* topic, byte* payload, unsigned int length) {
 
 
 // ============================================================
+// MQTT Connection and Reconnection
+// ============================================================
+
+void connectMQTT() {
+  while (!mqttClient.connected()) {
+    String clientId = "SmartHVAC-" + device_ID + "-";
+    clientId += String(random(0xffff), HEX);
+
+    Serial.println("Connecting to MQTT...");
+
+    if (mqttClient.connect(clientId.c_str())) {
+      Serial.println("MQTT Connected!");
+
+      #if USE_DYNAMIC_ID
+        // A fresh assignment is required after reconnection.
+        zone_ID = "";
+        temperatureTopic = "";
+        registerTopic = "";
+
+        if (mqttClient.subscribe(assignmentTopic.c_str())) {
+          Serial.print("Subscribed to assignment topic: ");
+          Serial.println(assignmentTopic);
+        } else {
+          Serial.println("ERROR: Assignment subscription failed");
+        }
+
+        if (mqttClient.publish(discoveryTopic.c_str(), device_ID.c_str())) {
+          Serial.print("Discovery request sent: ");
+          Serial.println(device_ID);
+        } else {
+          Serial.println("ERROR: Discovery publish failed");
+        }
+      #else
+        if (mqttClient.subscribe(registerTopic.c_str())) {
+          Serial.print("Subscribed to: ");
+          Serial.println(registerTopic);
+        } else {
+          Serial.println("ERROR: Register subscription failed");
+        }
+      #endif
+    } else {
+      Serial.print("MQTT connection failed, state = ");
+      Serial.println(mqttClient.state());
+      delay(1000);
+    }
+  }
+}
+
+
+// ============================================================
 // Setup
 // ============================================================
 
@@ -194,42 +244,7 @@ Serial.println(device_ID);
   mqttClient.setServer(MQTT_SERVER, MQTT_PORT);
   mqttClient.setCallback(mqttCallback);
 
-  Serial.println();
-  Serial.println("Connecting to MQTT");
-
-  while (!mqttClient.connected()) {
-    String clientId = "SmartHVAC-" + device_ID + "-";
-    clientId += String(random(0xffff), HEX);
-
-    if (mqttClient.connect(clientId.c_str())) {
-      Serial.println("MQTT Connected!");
-
-    #if USE_DYNAMIC_ID
-      mqttClient.subscribe(assignmentTopic.c_str());
-
-      Serial.print("Subscribed to assignment topic: ");
-      Serial.println(assignmentTopic);
-
-      mqttClient.publish(discoveryTopic.c_str(), device_ID.c_str());
-      Serial.print("Discovery request sent: ");
-      Serial.println(device_ID);
-    #else
-      mqttClient.subscribe(registerTopic.c_str());
-      
-      Serial.println();
-      Serial.print("Subscribed to: ");
-      Serial.println(registerTopic);
-
-      Serial.println();
-      Serial.println("Begin Publishing Data");
-      Serial.println("---------------------");
-    #endif
-    }
-    else {
-      Serial.print(".");
-      delay(1000);
-    }
-  }
+  connectMQTT();
 
 
   // ----------------------------------------------------------
@@ -251,10 +266,11 @@ Serial.println(device_ID);
 
 void loop() {
 
-  // Report a lost MQTT connection.
+  // Recover automatically from a lost MQTT connection.
   if (!mqttClient.connected()) {
     Serial.print("MQTT DISCONNECTED, state = ");
     Serial.println(mqttClient.state());
+    connectMQTT();
   }
 
   // Process incoming MQTT messages.
