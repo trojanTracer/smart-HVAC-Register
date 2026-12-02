@@ -52,7 +52,7 @@ MODE = "HEATING"
 
 # A zone is considered offline if no temperature update is
 # received within this number of seconds
-ZONE_TIMEOUT = 10
+ZONE_TIMEOUT = 100
 
 
 # ============================================================

@@ -1,4 +1,5 @@
 #include <Arduino.h>
+#include <math.h>
 #include <OneWire.h>
 #include <DallasTemperature.h>
 #include <ESP32Servo.h>
@@ -37,8 +38,8 @@ String zone_ID;    // Logical zone assigned by controller
 // Wi-Fi Configuration
 // ============================================================
 
-const char* WIFI_SSID = "BirdmanWifi";
-const char* WIFI_PASSWORD = "Suchwater056";
+const char* WIFI_SSID = "YOUR_WIFI_SSID";
+const char* WIFI_PASSWORD = "YOUR_WIFI_PASSWORD";
 
 WiFiClient wifiClient;
 
@@ -64,6 +65,17 @@ String assignmentTopic;
 
 OneWire oneWire(ONE_WIRE_BUS);
 DallasTemperature sensors(&oneWire);
+
+// Temperature publishing configuration
+const float TEMPERATURE_CHANGE_THRESHOLD = 1.0;
+const unsigned long HEARTBEAT_INTERVAL = 30000;
+const unsigned long SENSOR_READ_INTERVAL = 1000;
+
+float lastPublishedTemperature = 0.0;
+unsigned long lastPublishTime = 0;
+unsigned long lastSensorReadTime = 0;
+bool hasPublishedTemperature = false;
+bool hasReadTemperature = false;
 
 
 // ============================================================
@@ -91,6 +103,10 @@ void mqttCallback(char* topic, byte* payload, unsigned int length) {
   // Assignment check before register - command logic
   // MQTT topic construction after successful assignment
   if (String(topic) == assignmentTopic) {
+    if (zone_ID != command) {
+      hasPublishedTemperature = false;
+      hasReadTemperature = false;
+    }
     zone_ID = command;
 
     Serial.print("Zone assignment received: ");
@@ -139,6 +155,8 @@ void connectMQTT() {
 
     if (mqttClient.connect(clientId.c_str())) {
       Serial.println("MQTT Connected!");
+      hasPublishedTemperature = false;
+      hasReadTemperature = false;
 
       #if USE_DYNAMIC_ID
         // A fresh assignment is required after reconnection.
@@ -287,25 +305,43 @@ void loop() {
   // Temperature Reading and Publishing
   // ----------------------------------------------------------
 
-  sensors.requestTemperatures();
+  unsigned long now = millis();
 
+  // Sample at a fixed interval without delaying MQTT processing.
+  if (hasReadTemperature && now - lastSensorReadTime < SENSOR_READ_INTERVAL) {
+    return;
+  }
+
+  hasReadTemperature = true;
+  lastSensorReadTime = now;
+  sensors.requestTemperatures();
   float temperatureF = sensors.getTempFByIndex(0);
 
-  char temperatureString[8];
-  dtostrf(temperatureF, 1, 2, temperatureString);
+  // Reject disconnected sensors and readings outside the sensor range.
+  if (!isfinite(temperatureF) || temperatureF < -67.0f || temperatureF > 257.0f) {
+    Serial.println("ERROR: Invalid temperature reading");
+    return;
+  }
 
-  bool published = mqttClient.publish(
-    temperatureTopic.c_str(),
-    temperatureString
-  );
+  now = millis();
+  bool significantChange = fabsf(temperatureF - lastPublishedTemperature)
+                           >= TEMPERATURE_CHANGE_THRESHOLD;
+  bool heartbeatDue = now - lastPublishTime >= HEARTBEAT_INTERVAL;
 
-  // Print error message if failure to publish temperature reading
-  if (!published)
-    Serial.println("ERROR: Temperature publish failed");
+  if (!hasPublishedTemperature || significantChange || heartbeatDue) {
+    char temperatureString[16];
+    dtostrf(temperatureF, 1, 2, temperatureString);
 
-  Serial.print("Publish " + String{zone_ID} +  " Temperature: ");
-  Serial.print(temperatureString);
-  Serial.println(" F");
+    if (mqttClient.publish(temperatureTopic.c_str(), temperatureString)) {
+      lastPublishedTemperature = temperatureF;
+      lastPublishTime = millis();
+      hasPublishedTemperature = true;
 
-  delay(100);
+      Serial.print("Publish " + zone_ID + " Temperature: ");
+      Serial.print(temperatureString);
+      Serial.println(" F");
+    } else {
+      Serial.println("ERROR: Temperature publish failed");
+    }
+  }
 }
