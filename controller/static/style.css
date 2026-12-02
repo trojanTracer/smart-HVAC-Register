@@ -345,3 +345,41 @@ h1 {
 .edit-label-button:hover {
     opacity: 1;
 }
+
+/* ============================================================
+   Zone Operating Modes
+   ============================================================ */
+.operating-mode-control {
+    margin-top: 18px;
+    padding-top: 18px;
+    border-top: 1px solid #334155;
+}
+.operating-mode-buttons {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px;
+    margin-top: 10px;
+}
+.operating-mode-button {
+    background: #0f172a;
+    border: 1px solid #475569;
+    border-radius: 6px;
+    color: #94a3b8;
+    padding: 10px 3px;
+    font-size: 0.75rem;
+    font-weight: 600;
+    cursor: pointer;
+}
+.operating-mode-button:hover { background: #334155; }
+.operating-mode-button:focus-visible { outline: 2px solid #e2e8f0; outline-offset: 2px; }
+.operating-mode-button:disabled { cursor: wait; opacity: 0.65; }
+.operating-mode-button.normal.selected { color: #60a5fa; border-color: #60a5fa; background: rgba(96,165,250,0.12); }
+.operating-mode-button.priority.selected { color: #fbbf24; border-color: #fbbf24; background: rgba(251,191,36,0.12); }
+.operating-mode-button.eco.selected { color: #22c55e; border-color: #22c55e; background: rgba(34,197,94,0.12); }
+.operating-mode-description {
+    color: #94a3b8;
+    font-size: 0.75rem;
+    line-height: 1.5;
+    margin-top: 10px;
+    min-height: 2.25rem;
+}

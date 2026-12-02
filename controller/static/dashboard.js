@@ -3,7 +3,11 @@
 // ============================================================
 
 
+const pendingOperatingModes = new Set();
+let operatingModeRevision = 0;
+
 async function updateDashboard() {
+    const revision = operatingModeRevision;
     try {
         const response = await fetch("/api/status");
 
@@ -29,13 +33,18 @@ async function updateDashboard() {
         const hvacDemandElement =
             document.getElementById("hvac-demand");
 
-        if (hvacDemandElement) {
+        if (hvacDemandElement && revision === operatingModeRevision && !pendingOperatingModes.size) {
             hvacDemandElement.textContent =
                 data.hvac_demand ? "ON" : "OFF";
         }
 
         // Update each zone.
         for (const [zoneId, zone] of Object.entries(data.zones)) {
+
+            // Synchronize operating mode without overwriting a pending change.
+            if (revision === operatingModeRevision && !pendingOperatingModes.has(zoneId)) {
+                renderOperatingMode(zoneId, zone.operating_mode);
+            }
 
             // Update zone label.
             const labelElement =
@@ -182,6 +191,59 @@ async function changeSetpoint(zoneId, action) {
         }
     } catch (error) {
         console.error("Setpoint change failed:", error);
+    }
+}
+
+
+// ============================================================
+// Zone Operating Mode Controls
+// ============================================================
+
+const operatingModeDescriptions = {
+    NORMAL: "Participates in majority-based HVAC arbitration.",
+    PRIORITY: "Can independently trigger HVAC demand.",
+    ECO: "Receives conditioned air without triggering HVAC demand."
+};
+
+function renderOperatingMode(zoneId, mode) {
+    const control = document.getElementById(`operating-mode-${zoneId}`);
+    if (!control || !Object.hasOwn(operatingModeDescriptions, mode)) return;
+
+    for (const button of control.querySelectorAll("[data-mode]")) {
+        const selected = button.dataset.mode === mode;
+        button.classList.toggle("selected", selected);
+        button.setAttribute("aria-pressed", String(selected));
+    }
+    control.querySelector(".operating-mode-description").textContent =
+        operatingModeDescriptions[mode];
+}
+
+async function changeOperatingMode(zoneId, mode) {
+    const control = document.getElementById(`operating-mode-${zoneId}`);
+    if (!control || pendingOperatingModes.has(zoneId)) return;
+
+    pendingOperatingModes.add(zoneId);
+    operatingModeRevision++;
+    const buttons = control.querySelectorAll("[data-mode]");
+    buttons.forEach(button => button.disabled = true);
+
+    try {
+        const response = await fetch(`/api/zones/${encodeURIComponent(zoneId)}/mode`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ mode })
+        });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error || "Operating mode update failed");
+        renderOperatingMode(zoneId, data.operating_mode);
+    } catch (error) {
+        console.error("Operating mode change failed:", error);
+        alert(error.message);
+    } finally {
+        pendingOperatingModes.delete(zoneId);
+        operatingModeRevision++;
+        buttons.forEach(button => button.disabled = false);
+        updateDashboard();
     }
 }
 

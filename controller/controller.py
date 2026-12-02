@@ -35,6 +35,10 @@ registered_zones = 0b00000000
 # 1 = requesting air, 0 = not requesting air
 zone_requests = 0b00000000
 
+# Zone operating mode bitmaps (NORMAL is implicit).
+priority_zones = 0b00000000
+eco_zones = 0b00000000
+
 
 
 # ==============================================================
@@ -221,6 +225,7 @@ def on_message(client, userdata, message):
         zones[zone_id] = {
             "temperature": None,
             "setpoint": DEFAULT_SETPOINT,
+            "operating_mode": "NORMAL",
             "register_state": "CLOSED",
             "last_seen": time.time(),
             "bit": zone_bit
@@ -324,28 +329,17 @@ def on_message(client, userdata, message):
 # ============================================================
 
 def hvac_demand_required():
-    """Determine whether enough zones are requesting conditioned air
-    to activate the HVAC system.
+    """Priority requests override voting; only active NORMAL zones vote."""
+    active_requests = zone_requests & registered_zones
+    normal_zones = registered_zones & ~(priority_zones | eco_zones)
 
-    The HVAC system is requested when more than half of all
-    registered zones are requesting conditioned air."""
+    if active_requests & priority_zones:
+        return True
 
-    # Count the number of registered zones and active air requests
-    registered_count = registered_zones.bit_count()
-    request_count = zone_requests.bit_count()
+    normal_count = normal_zones.bit_count()
+    normal_requests = (active_requests & normal_zones).bit_count()
 
-    # Temporary debugging output
-    print(f"Registered bitmap: {registered_zones:08b}")
-    print(f"Request bitmap:    {zone_requests:08b}")
-    print(f"Registered count: {registered_count}")
-    print(f"Request count: {request_count}")
-
-    # Prevent HVAC operation when no zones are registered
-    if registered_count == 0:
-        return False
-
-    # HVAC demand requires more than half of registered zones
-    return request_count * 2 > registered_count
+    return normal_count > 0 and normal_requests * 2 > normal_count
 
 
 # ============================================================
@@ -516,6 +510,43 @@ def change_zone_label(zone_id):
         "zone": zone_id,
         "label": new_label
     })
+
+@app.route("/api/zones/<zone_id>/mode", methods=["POST"])
+def change_zone_mode(zone_id):
+    global priority_zones, eco_zones
+
+    if zone_id not in zones:
+        return jsonify({"error": "Zone not found"}), 404
+
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict) or not isinstance(data.get("mode"), str):
+        return jsonify({"error": "A mode string is required"}), 400
+
+    new_mode = data["mode"].strip().upper()
+    if new_mode not in ("NORMAL", "PRIORITY", "ECO"):
+        return jsonify({"error": "Invalid zone operating mode"}), 400
+
+    mask = 1 << zones[zone_id]["bit"]
+    priority_zones &= ~mask
+    eco_zones &= ~mask
+
+    if new_mode == "PRIORITY":
+        priority_zones |= mask
+    elif new_mode == "ECO":
+        eco_zones |= mask
+
+    zones[zone_id]["operating_mode"] = new_mode
+    remove_offline_zones()
+    demand = hvac_demand_required()
+    print(f"{zone_id} operating mode changed to {new_mode}")
+    print(f"HVAC demand: {'ON' if demand else 'OFF'}")
+
+    return jsonify({
+        "zone": zone_id,
+        "operating_mode": new_mode,
+        "hvac_demand": demand
+    })
+
 
 @app.route("/api/mode", methods=["POST"])
 def set_mode():

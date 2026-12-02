@@ -165,6 +165,27 @@
 
                 </div>
 
+                <!-- Zone Operating Mode -->
+                <div class="operating-mode-control" id="operating-mode-{{ zone_id }}">
+                    <span class="label">OPERATING MODE</span>
+                    <div class="operating-mode-buttons" role="group" aria-label="Zone operating mode">
+                        {% for option in ['NORMAL', 'PRIORITY', 'ECO'] %}
+                        <button type="button"
+                            class="operating-mode-button {{ option|lower }}{% if zone.operating_mode == option %} selected{% endif %}"
+                            data-mode="{{ option }}"
+                            aria-pressed="{{ 'true' if zone.operating_mode == option else 'false' }}"
+                            onclick="changeOperatingMode('{{ zone_id }}', '{{ option }}')">
+                            {{ option|capitalize }}
+                        </button>
+                        {% endfor %}
+                    </div>
+                    <p class="operating-mode-description" aria-live="polite">
+                        {% if zone.operating_mode == 'PRIORITY' %}Can independently trigger HVAC demand.
+                        {% elif zone.operating_mode == 'ECO' %}Receives conditioned air without triggering HVAC demand.
+                        {% else %}Participates in majority-based HVAC arbitration.{% endif %}
+                    </p>
+                </div>
+
             </div>
 
             {% endfor %}

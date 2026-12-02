@@ -11,7 +11,7 @@
 // ==================================================
 
 #define USE_DYNAMIC_ID true
-#define USE_SIMULATED_DEVICE_ID true
+#define USE_SIMULATED_DEVICE_ID false
 
 #if USE_SIMULATED_DEVICE_ID
   const char* SIMULATED_DEVICE_ID = "device1";
@@ -37,8 +37,8 @@ String zone_ID;    // Logical zone assigned by controller
 // Wi-Fi Configuration
 // ============================================================
 
-const char* WIFI_SSID = "Wokwi-GUEST";
-const char* WIFI_PASSWORD = "";
+const char* WIFI_SSID = "BirdmanWifi";
+const char* WIFI_PASSWORD = "Suchwater056";
 
 WiFiClient wifiClient;
 
@@ -188,7 +188,7 @@ void setup() {
   // Wi-Fi Connection
   // ----------------------------------------------------------
 
-  WiFi.begin(WIFI_SSID, WIFI_PASSWORD, 6);
+  WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
   Serial.println("Connecting to WiFi");
 
   while (WiFi.status() != WL_CONNECTED) {
@@ -208,9 +208,6 @@ void setup() {
   #else
     device_ID = WiFi.macAddress();
   #endif
-
-Serial.print("Device ID: ");
-Serial.println(device_ID);
 
   Serial.print("Device ID: ");
   Serial.println(device_ID);
