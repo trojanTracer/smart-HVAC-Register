@@ -6,18 +6,6 @@
 #include <WiFi.h>
 #include <PubSubClient.h>
 
-
-// ==================================================
-// Device Identification Mode
-// ==================================================
-
-#define USE_DYNAMIC_ID true
-#define USE_SIMULATED_DEVICE_ID false
-
-#if USE_SIMULATED_DEVICE_ID
-  const char* SIMULATED_DEVICE_ID = "device1";
-#endif
-
 // ============================================================
 // Hardware Configuration
 // ============================================================
@@ -28,21 +16,14 @@
 String device_ID;  // Physical device identity
 String zone_ID;    // Logical zone assigned by controller
 
-#if !USE_DYNAMIC_ID
-  // Static identification for multi-zone simulation testing
-  const char* STATIC_ZONE_ID = "zone1";
-#endif
-
-
 // ============================================================
 // Wi-Fi Configuration
 // ============================================================
 
-const char* WIFI_SSID = "YOUR_WIFI_SSID";
-const char* WIFI_PASSWORD = "YOUR_WIFI_PASSWORD";
+const char* WIFI_SSID = "BirdmanWifi";
+const char* WIFI_PASSWORD = "Suchwater056";
 
 WiFiClient wifiClient;
-
 
 // ============================================================
 // MQTT Configuration
@@ -55,9 +36,8 @@ PubSubClient mqttClient(wifiClient);
 
 String temperatureTopic;
 String registerTopic;
-String discoveryTopic = "hvac/discovery";
+const char* discoveryTopic = "hvac/discovery";
 String assignmentTopic;
-
 
 // ============================================================
 // Temperature Sensor
@@ -66,24 +46,20 @@ String assignmentTopic;
 OneWire oneWire(ONE_WIRE_BUS);
 DallasTemperature sensors(&oneWire);
 
-// Temperature publishing configuration
-const float TEMPERATURE_CHANGE_THRESHOLD = 1.0;
-const unsigned long HEARTBEAT_INTERVAL = 30000;
-const unsigned long SENSOR_READ_INTERVAL = 1000;
+// Communication settings, independent of the controller deadband.
+const float PUBLISH_THRESHOLD = 1.0f;
+const unsigned long PUBLISH_INTERVAL = 30000UL;
+const unsigned long SENSOR_READ_INTERVAL = 1000UL;
 
-float lastPublishedTemperature = 0.0;
+float lastPublishedTemperature = NAN;
 unsigned long lastPublishTime = 0;
 unsigned long lastSensorReadTime = 0;
-bool hasPublishedTemperature = false;
-bool hasReadTemperature = false;
-
 
 // ============================================================
 // Register Servo
 // ============================================================
 
 Servo registerServo;
-
 
 // ============================================================
 // MQTT Callback
@@ -97,15 +73,10 @@ void mqttCallback(char* topic, byte* payload, unsigned int length) {
     command += (char)payload[i];
   }
 
-  Serial.print("MQTT command received: ");
-  Serial.println(command);
-
-  // Assignment check before register - command logic
-  // MQTT topic construction after successful assignment
+  // Build operational topics after receiving a zone assignment.
   if (String(topic) == assignmentTopic) {
     if (zone_ID != command) {
-      hasPublishedTemperature = false;
-      hasReadTemperature = false;
+      lastPublishedTemperature = NAN;
     }
     zone_ID = command;
 
@@ -123,12 +94,8 @@ void mqttCallback(char* topic, byte* payload, unsigned int length) {
     Serial.print("Subscribed to: ");
     Serial.println(registerTopic);
 
-    Serial.println();
-    Serial.println("Begin Publishing Data");
-    Serial.println("---------------------");
     return;
   }
-
 
   // Move the register servo based on the controller command.
   if (command == "OPEN") {
@@ -140,7 +107,6 @@ void mqttCallback(char* topic, byte* payload, unsigned int length) {
     Serial.println("Register: CLOSED");
   }
 }
-
 
 // ============================================================
 // MQTT Connection and Reconnection
@@ -155,36 +121,26 @@ void connectMQTT() {
 
     if (mqttClient.connect(clientId.c_str())) {
       Serial.println("MQTT Connected!");
-      hasPublishedTemperature = false;
-      hasReadTemperature = false;
+      lastPublishedTemperature = NAN;
 
-      #if USE_DYNAMIC_ID
-        // A fresh assignment is required after reconnection.
-        zone_ID = "";
-        temperatureTopic = "";
-        registerTopic = "";
+      // A fresh assignment is required after reconnection.
+      zone_ID = "";
+      temperatureTopic = "";
+      registerTopic = "";
 
-        if (mqttClient.subscribe(assignmentTopic.c_str())) {
-          Serial.print("Subscribed to assignment topic: ");
-          Serial.println(assignmentTopic);
-        } else {
-          Serial.println("ERROR: Assignment subscription failed");
-        }
+      if (mqttClient.subscribe(assignmentTopic.c_str())) {
+        Serial.print("Subscribed to assignment topic: ");
+        Serial.println(assignmentTopic);
+      } else {
+        Serial.println("ERROR: Assignment subscription failed");
+      }
 
-        if (mqttClient.publish(discoveryTopic.c_str(), device_ID.c_str())) {
-          Serial.print("Discovery request sent: ");
-          Serial.println(device_ID);
-        } else {
-          Serial.println("ERROR: Discovery publish failed");
-        }
-      #else
-        if (mqttClient.subscribe(registerTopic.c_str())) {
-          Serial.print("Subscribed to: ");
-          Serial.println(registerTopic);
-        } else {
-          Serial.println("ERROR: Register subscription failed");
-        }
-      #endif
+      if (mqttClient.publish(discoveryTopic, device_ID.c_str())) {
+        Serial.print("Discovery request sent: ");
+        Serial.println(device_ID);
+      } else {
+        Serial.println("ERROR: Discovery publish failed");
+      }
     } else {
       Serial.print("MQTT connection failed, state = ");
       Serial.println(mqttClient.state());
@@ -193,14 +149,12 @@ void connectMQTT() {
   }
 }
 
-
 // ============================================================
 // Setup
 // ============================================================
 
 void setup() {
   Serial.begin(115200);
-
 
   // ----------------------------------------------------------
   // Wi-Fi Connection
@@ -220,37 +174,17 @@ void setup() {
   Serial.print("IP Address: ");
   Serial.println(WiFi.localIP());
 
-  //Get the device identity
-  #if USE_SIMULATED_DEVICE_ID
-    device_ID = SIMULATED_DEVICE_ID;
-  #else
-    device_ID = WiFi.macAddress();
-  #endif
+  // Get the device identity
+  device_ID = WiFi.macAddress();
 
   Serial.print("Device ID: ");
   Serial.println(device_ID);
 
-  //Populate the MQTT topic after Device ID is successful
+  // Build the device assignment topic.
   assignmentTopic = "hvac/assignment/" + device_ID;
 
   Serial.print("Assignment topic: ");
   Serial.println(assignmentTopic);
-
-  
-  // ----------------------------------------------------------
-  // Device Identification
-  // ----------------------------------------------------------
-  #if USE_DYNAMIC_ID
-  // Zone ID will be assigned by the central controller
-    zone_ID = "";
-  #else
-  // Zone ID manually configured
-    zone_ID = STATIC_ZONE_ID;
-
-    temperatureTopic = "hvac/" + String(zone_ID) + "/temperature";
-    registerTopic = "hvac/" + String(zone_ID) + "/register_state";
-  #endif
-
 
   // ----------------------------------------------------------
   // MQTT Connection
@@ -260,7 +194,6 @@ void setup() {
   mqttClient.setCallback(mqttCallback);
 
   connectMQTT();
-
 
   // ----------------------------------------------------------
   // Hardware Initialization
@@ -273,7 +206,6 @@ void setup() {
   // Registers begin in the closed position.
   registerServo.write(0);
 }
-
 
 // ============================================================
 // Main Loop
@@ -291,55 +223,51 @@ void loop() {
   // Process incoming MQTT messages.
   mqttClient.loop();
 
-  #if USE_DYNAMIC_ID
-    // Do not begin normal zone operation until the
-    // central controller has assigned a zone ID.
-    if (zone_ID == "") {
-      delay(100);
-      return;
-    }
-  #endif
+  // Do not begin normal zone operation until the
+  // central controller has assigned a zone ID.
+  if (zone_ID == "") {
+    delay(100);
+    return;
+  }
 
-  
   // ----------------------------------------------------------
   // Temperature Reading and Publishing
   // ----------------------------------------------------------
 
   unsigned long now = millis();
-
-  // Sample at a fixed interval without delaying MQTT processing.
-  if (hasReadTemperature && now - lastSensorReadTime < SENSOR_READ_INTERVAL) {
+  if (now - lastSensorReadTime < SENSOR_READ_INTERVAL) {
     return;
   }
-
-  hasReadTemperature = true;
   lastSensorReadTime = now;
+
   sensors.requestTemperatures();
   float temperatureF = sensors.getTempFByIndex(0);
 
-  // Reject disconnected sensors and readings outside the sensor range.
+  // Reject disconnected sensors and readings outside the DS18B20 range.
   if (!isfinite(temperatureF) || temperatureF < -67.0f || temperatureF > 257.0f) {
     Serial.println("ERROR: Invalid temperature reading");
     return;
   }
 
   now = millis();
-  bool significantChange = fabsf(temperatureF - lastPublishedTemperature)
-                           >= TEMPERATURE_CHANGE_THRESHOLD;
-  bool heartbeatDue = now - lastPublishTime >= HEARTBEAT_INTERVAL;
+  bool firstReading = isnan(lastPublishedTemperature);
+  bool temperatureChanged = !firstReading &&
+      fabsf(temperatureF - lastPublishedTemperature) >= PUBLISH_THRESHOLD;
+  bool timerExpired = now - lastPublishTime >= PUBLISH_INTERVAL;
 
-  if (!hasPublishedTemperature || significantChange || heartbeatDue) {
+  if (firstReading || temperatureChanged || timerExpired) {
     char temperatureString[16];
     dtostrf(temperatureF, 1, 2, temperatureString);
 
     if (mqttClient.publish(temperatureTopic.c_str(), temperatureString)) {
       lastPublishedTemperature = temperatureF;
       lastPublishTime = millis();
-      hasPublishedTemperature = true;
 
       Serial.print("Publish " + zone_ID + " Temperature: ");
       Serial.print(temperatureString);
-      Serial.println(" F");
+      Serial.print(" F [");
+      Serial.print(firstReading ? "INITIAL" : temperatureChanged ? "CHANGE" : "HEARTBEAT");
+      Serial.println("]");
     } else {
       Serial.println("ERROR: Temperature publish failed");
     }

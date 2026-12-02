@@ -3,6 +3,8 @@ from flask import Flask, render_template, jsonify, request
 import time
 import json
 import os
+from threading import RLock
+from functools import wraps
 
 
 ASSIGNMENTS_FILE = "device_assignments.json"
@@ -63,6 +65,16 @@ ZONE_TIMEOUT = 100
 # message is received.
 zones = {}
 zone_labels = {}
+state_lock = RLock()
+
+
+def synchronized(func):
+    """Serialize access to shared MQTT and Flask state."""
+    @wraps(func)
+    def wrapper(*args, **kwargs):
+        with state_lock:
+            return func(*args, **kwargs)
+    return wrapper
 
 # Maps physical device IDs to logical zone IDs.
 def load_device_assignments():
@@ -176,6 +188,7 @@ def on_connect(client, userdata, flags, reason_code, properties):
     print(f"Subscribed to {TEMPERATURE_TOPIC}")
 
 
+@synchronized
 def on_message(client, userdata, message):
     """Process temperature updates and control the zone register."""
     global registered_zones
@@ -249,6 +262,23 @@ def on_message(client, userdata, message):
     print(f"{zone_id}: temperature: {temperature:.2f}°F")
 
 
+    evaluate_zone(zone_id)
+
+
+# ============================================================
+# Zone Control Evaluation
+# ============================================================
+@synchronized
+def evaluate_zone(zone_id):
+    """Evaluate an online zone using its latest known temperature."""
+    zone = zones.get(zone_id)
+    if zone is None or zone["temperature"] is None:
+        return
+    if time.time() - zone["last_seen"] >= ZONE_TIMEOUT:
+        return
+
+    temperature = zone["temperature"]
+
     # Calculate the upper and lower limits of the deadband
     zone_setpoint = zones[zone_id]["setpoint"]
 
@@ -270,6 +300,9 @@ def on_message(client, userdata, message):
             and zones[zone_id]["register_state"] == "CLOSED"
         ):
             result = client.publish(command_topic, "OPEN")
+            if result.rc != mqtt.MQTT_ERR_SUCCESS:
+                print(f"{zone_id}: register publish failed: {result.rc}")
+                return
             zones[zone_id]["register_state"] = "OPEN"
 
             # Mark the zone as requesting conditioned air
@@ -282,7 +315,10 @@ def on_message(client, userdata, message):
             temperature <= lower_threshold
             and zones[zone_id]["register_state"] == "OPEN"
         ):
-            client.publish(command_topic, "CLOSED")
+            result = client.publish(command_topic, "CLOSED")
+            if result.rc != mqtt.MQTT_ERR_SUCCESS:
+                print(f"{zone_id}: register publish failed: {result.rc}")
+                return
             zones[zone_id]["register_state"] = "CLOSED"
 
             # Clear the zone's conditioned air request
@@ -303,6 +339,9 @@ def on_message(client, userdata, message):
             and zones[zone_id]["register_state"] == "CLOSED"
         ):
             result = client.publish(command_topic, "OPEN")
+            if result.rc != mqtt.MQTT_ERR_SUCCESS:
+                print(f"{zone_id}: register publish failed: {result.rc}")
+                return
             zones[zone_id]["register_state"] = "OPEN"
 
             # Mark the zone as requesting conditioned air
@@ -315,7 +354,10 @@ def on_message(client, userdata, message):
             temperature >= upper_threshold
             and zones[zone_id]["register_state"] == "OPEN"
         ):
-            client.publish(command_topic, "CLOSED")
+            result = client.publish(command_topic, "CLOSED")
+            if result.rc != mqtt.MQTT_ERR_SUCCESS:
+                print(f"{zone_id}: register publish failed: {result.rc}")
+                return
             zones[zone_id]["register_state"] = "CLOSED"
 
             # Clear the zone's conditioned air request
@@ -324,10 +366,19 @@ def on_message(client, userdata, message):
             print(f"{zone_id} register command: CLOSED")
 
 
+@synchronized
+def evaluate_all_zones():
+    """Reevaluate all zones after a system-wide configuration change."""
+    remove_offline_zones()
+    for zone_id in zones:
+        evaluate_zone(zone_id)
+
+
 # ============================================================
 # HVAC Demand Management
 # ============================================================
 
+@synchronized
 def hvac_demand_required():
     """Priority requests override voting; only active NORMAL zones vote."""
     active_requests = zone_requests & registered_zones
@@ -346,6 +397,7 @@ def hvac_demand_required():
 # Zone Request Bitmap Management
 # ============================================================
 
+@synchronized
 def set_zone_request(zone_id, requesting):
     """Update the request bitmap for a zone.
 
@@ -383,17 +435,11 @@ client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2)
 client.on_connect = on_connect
 client.on_message = on_message
 
-print("Connecting to MQTT broker...")
-
-client.connect(BROKER, PORT, 60)
-
-client.loop_start()
-
-
 # ============================================================
 # Offline Zone Management
 # ============================================================
 
+@synchronized
 def remove_offline_zones():
     """Remove zones that have stopped communicating with the controller.
 
@@ -428,6 +474,7 @@ def remove_offline_zones():
 # Dashboard Routes
 # ============================================================
 @app.route("/")
+@synchronized
 def dashboard():
     return render_template(
         "dashboard.html",
@@ -437,6 +484,7 @@ def dashboard():
     )
 
 @app.route("/api/status")
+@synchronized
 def status():
 
     # Remove timed-out zones from the active zone bitmap
@@ -466,6 +514,7 @@ def status():
     })
 
 @app.route("/api/zones/<zone_id>/setpoint/<action>", methods=["POST"])
+@synchronized
 def change_setpoint(zone_id, action):
 
     if zone_id not in zones:
@@ -480,12 +529,16 @@ def change_setpoint(zone_id, action):
     else:
         return jsonify({"error": "Invalid action"}), 400
 
+    remove_offline_zones()
+    evaluate_zone(zone_id)
+
     return jsonify({
         "zone": zone_id,
         "setpoint": zones[zone_id]["setpoint"]
     })
 
 @app.route("/api/zones/<zone_id>/label", methods=["POST"])
+@synchronized
 def change_zone_label(zone_id):
 
     if zone_id not in zones:
@@ -512,6 +565,7 @@ def change_zone_label(zone_id):
     })
 
 @app.route("/api/zones/<zone_id>/mode", methods=["POST"])
+@synchronized
 def change_zone_mode(zone_id):
     global priority_zones, eco_zones
 
@@ -549,6 +603,7 @@ def change_zone_mode(zone_id):
 
 
 @app.route("/api/mode", methods=["POST"])
+@synchronized
 def set_mode():
     global MODE
 
@@ -559,6 +614,7 @@ def set_mode():
         return jsonify({"error": "Invalid mode"}), 400
 
     MODE = new_mode
+    evaluate_all_zones()
 
     print(f"HVAC mode changed to {MODE}")
 
@@ -570,4 +626,11 @@ def set_mode():
 # ============================================================
 # Start Web Server
 # ============================================================
+print("Connecting to MQTT broker...")
+
+client.connect(BROKER, PORT, 60)
+
+client.loop_start()
+
+
 app.run(host="0.0.0.0", port = 8080, debug = False)
