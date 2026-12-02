@@ -71,6 +71,12 @@
             <h2>Zones</h2>
         </div>
 
+        <section id="enrollment-panel" class="system-panel" hidden style="display:none; flex-direction:column; align-items:stretch">
+            <h2>Pending device enrollment</h2>
+            <div id="pending-devices"></div>
+            <p id="enrollment-error" role="status"></p>
+        </section>
+
         <main class="zone-grid">
 
             {% for zone_id, zone in zones.items() %}
@@ -196,5 +202,55 @@
     
     <script src="{{ url_for('static', filename='dashboard.js') }}"></script>
 
+    <script>
+    (() => {
+        const panel = document.getElementById('enrollment-panel');
+        const list = document.getElementById('pending-devices');
+        const error = document.getElementById('enrollment-error');
+        let busy = false;
+        async function refreshEnrollment() {
+            if (busy) return;
+            try {
+                const response = await fetch('/api/enrollment', {cache: 'no-store'});
+                if (!response.ok) throw new Error('Unable to load enrollment requests');
+                const data = await response.json();
+                if (busy) return;
+                list.replaceChildren();
+                panel.hidden = !data.pending_devices.length && !error.textContent;
+                panel.style.display = panel.hidden ? 'none' : 'flex';
+                for (const id of data.pending_devices) {
+                    const row = document.createElement('div');
+                    const label = document.createElement('span');
+                    label.textContent = id + ' — Awaiting approval ';
+                    row.append(label);
+                    for (const action of ['accept', 'deny']) {
+                        const button = document.createElement('button');
+                        button.type = 'button';
+                        button.className = 'operating-mode-button';
+                        button.textContent = action === 'accept' ? 'Accept' : 'Deny';
+                        button.onclick = async () => {
+                            if (busy) return;
+                            busy = true;
+                            error.textContent = '';
+                            try {
+                                const res = await fetch('/api/enrollment', {
+                                    method: 'POST', headers: {'Content-Type': 'application/json'},
+                                    body: JSON.stringify({device_id: id, action})
+                                });
+                                const result = await res.json();
+                                if (!res.ok) throw new Error(result.error || 'Enrollment failed');
+                            } catch (e) { error.textContent = e.message; }
+                            finally { busy = false; refreshEnrollment(); }
+                        };
+                        row.append(button);
+                    }
+                    list.append(row);
+                }
+            } catch (e) { console.error(e); }
+        }
+        refreshEnrollment();
+        setInterval(refreshEnrollment, 2000);
+    })();
+    </script>
 </body>
 </html>

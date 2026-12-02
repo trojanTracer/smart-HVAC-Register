@@ -3,6 +3,8 @@ from flask import Flask, render_template, jsonify, request
 import time
 import json
 import os
+import re
+import math
 from threading import RLock
 from functools import wraps
 
@@ -66,6 +68,9 @@ ZONE_TIMEOUT = 100
 zones = {}
 zone_labels = {}
 state_lock = RLock()
+pending_devices = {}
+denied_devices = set()
+MAX_PENDING = 32
 
 
 def synchronized(func):
@@ -96,13 +101,16 @@ def load_device_assignments():
 
 def save_device_assignments():
     try:
-        with open(ASSIGNMENTS_FILE, "w") as file:
+        with open(temporary_path := ASSIGNMENTS_FILE + ".tmp", "w") as file:
             json.dump(device_assignments, file, indent=4)
+        os.replace(temporary_path, ASSIGNMENTS_FILE)
 
         print("Device assignments saved.")
+        return True
 
     except OSError as error:
         print(f"Failed to save device assignments: {error}")
+        return False
 
 
 def load_zone_labels():
@@ -165,7 +173,10 @@ def assign_zone(device_id):
             zone_labels[zone_id] = zone_id.capitalize()
 
             # Save the new zone assignments
-            save_device_assignments()
+            if not save_device_assignments():
+                del device_assignments[device_id]
+                del zone_labels[zone_id]
+                return None
             save_zone_labels()
 
             return zone_id
@@ -196,7 +207,19 @@ def on_message(client, userdata, message):
 
     # A new zone is being discovered
     if message.topic == "hvac/discovery":
-        device_id = message.payload.decode()
+        try:
+            device_id = message.payload.decode().strip()
+        except UnicodeDecodeError:
+            return
+        if not re.fullmatch(r"[A-Za-z0-9_:-]{1,64}", device_id):
+            return
+        if device_id in denied_devices:
+            return
+        if device_id not in device_assignments:
+            if device_id not in pending_devices and len(pending_devices) < MAX_PENDING:
+                pending_devices[device_id] = time.time()
+                print(f"Pending enrollment: {device_id}")
+            return
 
         print(f"Device discovery request: {device_id}")
 
@@ -222,7 +245,15 @@ def on_message(client, userdata, message):
     topic_parts = message.topic.split("/");
     zone_id = topic_parts[1];
 
-    temperature = float(message.payload.decode())
+    if zone_id not in device_assignments.values():
+        print(f"Rejected temperature from unassigned zone: {zone_id}")
+        return
+    try:
+        temperature = float(message.payload.decode())
+    except (ValueError, UnicodeDecodeError):
+        return
+    if not math.isfinite(temperature):
+        return
 
 
     # Automatically register a zone when it publishes for the first time
@@ -510,8 +541,36 @@ def status():
     # Whether the current zone requests require HVAC operation
     "hvac_demand": hvac_demand_required(),
 
+    "pending_devices": list(pending_devices),
     "zones": status_zones
     })
+
+@app.route("/api/enrollment", methods=["GET", "POST"])
+@synchronized
+def enrollment():
+    if request.method == "GET":
+        return jsonify({"pending_devices": list(pending_devices)})
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify({"error": "Invalid request"}), 400
+    device_id = data.get("device_id")
+    action = data.get("action")
+    if not isinstance(device_id, str) or action not in ("accept", "deny"):
+        return jsonify({"error": "Invalid enrollment decision"}), 400
+    if device_id not in pending_devices:
+        return jsonify({"error": "Device is no longer pending"}), 404
+    if action == "deny":
+        denied_devices.add(device_id)
+        del pending_devices[device_id]
+        return jsonify({"success": True})
+    zone_id = assign_zone(device_id)
+    if zone_id is None:
+        return jsonify({"error": "No available zone or assignment could not be saved"}), 409
+    del pending_devices[device_id]
+    result = client.publish(f"hvac/assignment/{device_id}", zone_id)
+    print(f"Approved {device_id} -> {zone_id}; publish result: {result.rc}")
+    return jsonify({"success": True, "zone": zone_id})
+
 
 @app.route("/api/zones/<zone_id>/setpoint/<action>", methods=["POST"])
 @synchronized

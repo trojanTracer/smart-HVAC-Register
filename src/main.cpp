@@ -38,6 +38,8 @@ String temperatureTopic;
 String registerTopic;
 const char* discoveryTopic = "hvac/discovery";
 String assignmentTopic;
+const unsigned long DISCOVERY_INTERVAL = 5000UL;
+unsigned long lastDiscoveryTime = 0;
 
 // ============================================================
 // Temperature Sensor
@@ -75,6 +77,7 @@ void mqttCallback(char* topic, byte* payload, unsigned int length) {
 
   // Build operational topics after receiving a zone assignment.
   if (String(topic) == assignmentTopic) {
+    if (command.length() != 5 || !command.startsWith("zone") || command[4] < '1' || command[4] > '8') return;
     if (zone_ID != command) {
       lastPublishedTemperature = NAN;
     }
@@ -97,6 +100,7 @@ void mqttCallback(char* topic, byte* payload, unsigned int length) {
     return;
   }
 
+  if (zone_ID == "" || String(topic) != registerTopic) return;
   // Move the register servo based on the controller command.
   if (command == "OPEN") {
     registerServo.write(90);
@@ -135,6 +139,7 @@ void connectMQTT() {
         Serial.println("ERROR: Assignment subscription failed");
       }
 
+      lastDiscoveryTime = millis();
       if (mqttClient.publish(discoveryTopic, device_ID.c_str())) {
         Serial.print("Discovery request sent: ");
         Serial.println(device_ID);
@@ -226,6 +231,12 @@ void loop() {
   // Do not begin normal zone operation until the
   // central controller has assigned a zone ID.
   if (zone_ID == "") {
+    if (millis() - lastDiscoveryTime >= DISCOVERY_INTERVAL) {
+      lastDiscoveryTime = millis();
+      mqttClient.subscribe(assignmentTopic.c_str());
+      mqttClient.publish(discoveryTopic, device_ID.c_str());
+      Serial.println("Waiting for enrollment approval...");
+    }
     delay(100);
     return;
   }
