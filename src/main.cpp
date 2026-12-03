@@ -4,6 +4,8 @@
 #include <DallasTemperature.h>
 #include <ESP32Servo.h>
 #include <WiFi.h>
+#include <WiFiClientSecure.h>
+#include <time.h>
 #include <PubSubClient.h>
 
 // ============================================================
@@ -23,17 +25,51 @@ String zone_ID;    // Logical zone assigned by controller
 const char* WIFI_SSID = "BirdmanWifi";
 const char* WIFI_PASSWORD = "Suchwater056";
 
-WiFiClient wifiClient;
+WiFiClientSecure wifiClient;
 
 // ============================================================
 // MQTT Configuration
 // ============================================================
 
-const char* MQTT_SERVER = "192.168.1.144";
-const int MQTT_PORT = 1883;
+const char* MQTT_SERVER = "hvac-hub.local";
+const int MQTT_PORT = 8883;
 
 const char* MQTT_USERNAME = "hvac-device";
 const char* MQTT_PASSWORD = "Cookiemonster420!";
+
+// Paste the public CA certificate from ~/hvac-certs/ca.crt here.
+const char* ROOT_CA = R"PEM(
+-----BEGIN CERTIFICATE-----
+MIIFGzCCAwOgAwIBAgIUOtoDGxt2Q2OXaW3jrGOeg/t0keIwDQYJKoZIhvcNAQEL
+BQAwHTEbMBkGA1UEAwwSU21hcnQgSFZBQyBSb290IENBMB4XDTI2MTIwMzAzMDMw
+MloXDTM2MTEzMDAzMDMwMlowHTEbMBkGA1UEAwwSU21hcnQgSFZBQyBSb290IENB
+MIICIjANBgkqhkiG9w0BAQEFAAOCAg8AMIICCgKCAgEAmdlzUrFXntUZGA/em0Qj
+hL5xr6ztvtAFGlZdnnRbUl0jPrinoqOd8NC5RMr2c+297ENCBQVoEROCxSyzXI/O
+YbTS9zjeblcBhxDxIJ+zdrBGC2vApFvOFHaakOb+Ds0Fb4ffzywZr9h8iKWcv1zA
+Fs07by5TPsUvI68h+LUeUcVsce0o1R8mMlcNqlSKOkHssf49dEUTboSSBiaVBA0o
+9Ls1uD51kK+YS6gyUX09nld2m0AuabU6QAsM+YOSeTGmvyEvINXfGGgi6qAdEQli
+1wz3Cl+CExHB4YeKw1ID1yt38FNxHOm5fNP/gqI4V5ypxNWSQ4qXe8JjWbRcNU1u
+v8XLscseFN888UNa+DdidKZXcKEumfXcn3VS015+qFqkPSMLm0rApxt8LEi8y6KN
++Tppukdas+8AuLWzljDiwEyJ8vqR6R2WH0dPbhFWpFzrm3WIUFFf0MTRoc2TFYaH
+7HPPphlw70mBb3JhSklBKLvW0d6cPpXrc0/0dKcao2lEbBzBuG9XsZcsL06G1OIK
+EGw1dv2M2Oejcbje01NdImC2GeZU6k3n+/SGguK2o3xe/GFvAJxqfmaly0nLyM5H
+0D09oQw8D0m1Dm1QQjeZbIOujMv6Kqau94k+UVODJsZy4RCY+3c33o/dVuCNSXyG
+3DGJX5ZNJ5vuOGI4zy1dfR8CAwEAAaNTMFEwHQYDVR0OBBYEFOQId6d+OaIhleN8
+kqp10/M/e3koMB8GA1UdIwQYMBaAFOQId6d+OaIhleN8kqp10/M/e3koMA8GA1Ud
+EwEB/wQFMAMBAf8wDQYJKoZIhvcNAQELBQADggIBAG4TEeuZIlHbHfvafIOd3r7X
+EPr/aIbdpxBZTAXAkM9aDCVHevcsX98dDPVe2Vij5bc1ZpObZ0EdFMFAsluluttm
+ZNL21SKFjjMIsTVdzuWm5QtvNKEoD45r7JWr7ewoEF5zJba0GWX+1xofUblsdhym
+86T3Vdps8SutsYxo5mLCtba3z2AGCKSql1I3H4A/1hYFbeaA4GFCimtA6hqkSuZA
+DQq8qf9z6DUNqpP6cA54BIA/BUzipJi6Z8zVm6SxF+3b41zu93vj6SkJXoZ34Obu
+J5J1I3WeXKm2TbW5PsUO8u0ex9DTsTTV58zKbw8OgfD28WfIHEt28GzL5+FCtUWW
+n38V4nxz3pSAlJdweF42TLRYMqqjP8L0d2Ux1qJLmOUteaMK+DdyMT6GCPJYgr/s
+40GGlMGiR/QjddXayvBV352fsqJpqpXhTFVNfaly0bca+GVFJW0lPtYixmKgaemj
+bro1lS8+tgjuqmH1uxHc4w2Awd7IH9Pe0wXiJXk582kqNiVsKiWAqgE3DBN98Z/F
+mJhrYgvTVJpuELQoUpKkhTbD50WIKa3p2ApOOYirkB1NL0C73EMdLwbHqnl/CICI
+fKoyODTML0+9WWhBCDYpFMBOitkTxIn73//+wkbBXy6ETkrKtEY+S+4v2vvNVNZ0
+LNTXCXBBAGNE23R2EyaJ
+-----END CERTIFICATE-----
+)PEM";
 
 PubSubClient mqttClient(wifiClient);
 
@@ -197,6 +233,23 @@ void setup() {
   // ----------------------------------------------------------
   // MQTT Connection
   // ----------------------------------------------------------
+
+  // Synchronize the clock before validating the broker certificate.
+  configTime(0, 0, "pool.ntp.org", "time.nist.gov");
+
+  Serial.println("Synchronizing system clock...");
+
+  struct tm timeinfo;
+
+  while (!getLocalTime(&timeinfo, 5000)) {
+    Serial.println("Waiting for time synchronization...");
+    delay(1000);
+  }
+
+  Serial.println("System clock synchronized!");
+  Serial.println(&timeinfo, "%Y-%m-%d %H:%M:%S UTC");
+
+  wifiClient.setCACert(ROOT_CA);
 
   mqttClient.setServer(MQTT_SERVER, MQTT_PORT);
   mqttClient.setCallback(mqttCallback);

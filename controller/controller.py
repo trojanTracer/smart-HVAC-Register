@@ -18,7 +18,8 @@ LABELS_FILE = "zone_labels.json"
 # ==============================================================
 
 BROKER = "localhost"
-PORT = 1883
+PORT = 8883
+CA_CERT = "/etc/mosquitto/certs/ca.crt"
 MQTT_USERNAME = "hvac-controller"
 MQTT_PASSWORD = os.environ["HVAC_MQTT_PASSWORD"]
 TEMPERATURE_TOPIC = "hvac/+/temperature"
@@ -691,6 +692,8 @@ def set_mode():
 # ============================================================
 print("Connecting to MQTT broker...")
 
+client.username_pw_set(MQTT_USERNAME, MQTT_PASSWORD)
+client.tls_set(ca_certs=CA_CERT)
 client.connect(BROKER, PORT, 60)
 
 client.loop_start()
