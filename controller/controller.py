@@ -17,8 +17,10 @@ LABELS_FILE = "zone_labels.json"
 # MQTT Configuration 
 # ==============================================================
 
-BROKER = "broker.hivemq.com"
+BROKER = "localhost"
 PORT = 1883
+MQTT_USERNAME = "hvac-controller"
+MQTT_PASSWORD = os.environ["HVAC_MQTT_PASSWORD"]
 TEMPERATURE_TOPIC = "hvac/+/temperature"
 COMMAND_TOPIC = "hvac/{zone_id}/register_state"
 
@@ -462,6 +464,8 @@ def set_zone_request(zone_id, requesting):
 # MQTT Client Setup
 # ============================================================
 client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2)
+
+client.username_pw_set(MQTT_USERNAME, MQTT_PASSWORD)
 
 client.on_connect = on_connect
 client.on_message = on_message

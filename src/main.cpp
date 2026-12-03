@@ -29,8 +29,11 @@ WiFiClient wifiClient;
 // MQTT Configuration
 // ============================================================
 
-const char* MQTT_SERVER = "broker.hivemq.com";
+const char* MQTT_SERVER = "192.168.1.144";
 const int MQTT_PORT = 1883;
+
+const char* MQTT_USERNAME = "hvac-device";
+const char* MQTT_PASSWORD = "Cookiemonster420!";
 
 PubSubClient mqttClient(wifiClient);
 
@@ -123,7 +126,7 @@ void connectMQTT() {
 
     Serial.println("Connecting to MQTT...");
 
-    if (mqttClient.connect(clientId.c_str())) {
+    if (mqttClient.connect(clientId.c_str(), MQTT_USERNAME, MQTT_PASSWORD)) {
       Serial.println("MQTT Connected!");
       lastPublishedTemperature = NAN;
 
