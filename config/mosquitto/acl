@@ -1,0 +1,13 @@
+# Controller permissions
+user hvac-controller
+topic read hvac/discovery
+topic write hvac/assignment/+
+topic read hvac/+/temperature
+topic write hvac/+/register_state
+
+# ESP32 device permissions
+user hvac-device
+topic write hvac/discovery
+topic read hvac/assignment/+
+topic write hvac/+/temperature
+topic read hvac/+/register_state
