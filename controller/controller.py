@@ -74,6 +74,7 @@ state_lock = RLock()
 pending_devices = {}
 denied_devices = set()
 MAX_PENDING = 32
+hvac_active = False
 
 
 def synchronized(func):
@@ -414,17 +415,32 @@ def evaluate_all_zones():
 
 @synchronized
 def hvac_demand_required():
-    """Priority requests override voting; only active NORMAL zones vote."""
+    """Evaluate HVAC activation and continued operation."""
+    global hvac_active
+
     active_requests = zone_requests & registered_zones
     normal_zones = registered_zones & ~(priority_zones | eco_zones)
 
-    if active_requests & priority_zones:
-        return True
+    # Continue conditioning until all online requests are satisfied.
+    if hvac_active:
+        hvac_active = active_requests != 0
+        return hvac_active
 
+    # Priority requests bypass majority arbitration.
+    if active_requests & priority_zones:
+        hvac_active = True
+        return hvac_active
+
+    # Majority arbitration for initial HVAC activation.
     normal_count = normal_zones.bit_count()
     normal_requests = (active_requests & normal_zones).bit_count()
 
-    return normal_count > 0 and normal_requests * 2 > normal_count
+    hvac_active = (
+        normal_count > 0
+        and normal_requests * 2 > normal_count
+    )
+
+    return hvac_active
 
 
 # ============================================================
@@ -504,6 +520,9 @@ def remove_offline_zones():
         # Reset the stored register state so the controller can
         # reevaluate the zone when communication resumes
         zone["register_state"] = "CLOSED"
+
+    # Reevaluate HVAC demand after removing offline zones.
+    hvac_demand_required()
 
 
 # ============================================================
