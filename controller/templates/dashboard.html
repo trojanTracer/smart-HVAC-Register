@@ -252,5 +252,72 @@
         setInterval(refreshEnrollment, 2000);
     })();
     </script>
+    <script>
+    // Independent of dashboard.js; also supports dynamically created zone cards.
+    (() => {
+        const options = [['AUTO','Auto'], ['FORCE_OPEN','Force Open'],
+                         ['FORCE_CLOSED','Force Closed'], ['COMFORT_HOLD','Comfort Hold']];
+        let busy = false;
+        async function refreshOverrides() {
+            if (busy) return;
+            busy = true;
+            try {
+                const response = await fetch('/api/status', {cache: 'no-store'});
+                if (!response.ok) throw new Error('Status unavailable');
+                const data = await response.json();
+                for (const [id, zone] of Object.entries(data.zones)) {
+                    const card = document.getElementById('register-' + id)?.closest('.zone-card');
+                    if (!card) continue;
+                    let panel = card.querySelector('.register-override-control');
+                    if (!panel) {
+                        panel = document.createElement('div');
+                        panel.className = 'operating-mode-control register-override-control';
+                        const label = document.createElement('span');
+                        label.className = 'label'; label.textContent = 'REGISTER CONTROL';
+                        const buttons = document.createElement('div');
+                        buttons.className = 'operating-mode-buttons';
+                        buttons.style.flexWrap = 'wrap';
+                        for (const [value, name] of options) {
+                            const button = document.createElement('button');
+                            button.type = 'button'; button.className = 'operating-mode-button';
+                            button.dataset.override = value; button.textContent = name;
+                            button.onclick = async () => {
+                                if (busy) return;
+                                busy = true;
+                                try {
+                                    const res = await fetch('/api/zones/' + encodeURIComponent(id) + '/override', {
+                                        method: 'POST', headers: {'Content-Type':'application/json'},
+                                        body: JSON.stringify({override:value})
+                                    });
+                                    const result = await res.json();
+                                    if (!res.ok) throw new Error(result.error || 'Override failed');
+                                } catch (e) { alert(e.message); }
+                                finally { busy = false; refreshOverrides(); }
+                            };
+                            buttons.append(button);
+                        }
+                        const description = document.createElement('p');
+                        description.className = 'operating-mode-description';
+                        panel.append(label, buttons, description); card.append(panel);
+                    }
+                    const active = zone.register_override;
+                    for (const button of panel.querySelectorAll('button')) {
+                        const selected = button.dataset.override === active;
+                        button.classList.toggle('selected', selected);
+                        button.setAttribute('aria-pressed', String(selected));
+                        button.disabled = !zone.online || (button.dataset.override === 'COMFORT_HOLD' &&
+                            !(Math.abs(zone.temperature - zone.setpoint) < data.deadband));
+                    }
+                    panel.querySelector('p').textContent = ({AUTO:'Automatic temperature control.',
+                        FORCE_OPEN:'Held open without requesting HVAC.', FORCE_CLOSED:'Held closed.',
+                        COMFORT_HOLD:'Comfort accepted until temperature reaches a deadband limit.'})[active] || '';
+                }
+            } catch (e) { console.error(e); }
+            finally { busy = false; }
+        }
+        refreshOverrides();
+        setInterval(refreshOverrides, 1000);
+    })();
+    </script>
 </body>
 </html>

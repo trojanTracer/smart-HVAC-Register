@@ -275,6 +275,8 @@ def on_message(client, userdata, message):
             "setpoint": DEFAULT_SETPOINT,
             "operating_mode": "NORMAL",
             "register_state": "CLOSED",
+            "register_override": "AUTO",
+            "register_sync_needed": True,
             "last_seen": time.time(),
             "bit": zone_bit
         }
@@ -313,92 +315,48 @@ def evaluate_zone(zone_id):
         return
 
     temperature = zone["temperature"]
+    upper = zone["setpoint"] + DEADBAND
+    lower = zone["setpoint"] - DEADBAND
+    override = zone["register_override"]
+    requesting = bool(zone_requests & (1 << zone["bit"]))
 
-    # Calculate the upper and lower limits of the deadband
-    zone_setpoint = zones[zone_id]["setpoint"]
+    if override == "COMFORT_HOLD":
+        hold_temperature = zone.get("hold_temperature", temperature)
+        expired = (zone.get("hold_mode") != MODE or
+                   zone.get("hold_setpoint") != zone["setpoint"] or
+                   (MODE == "HEATING" and temperature <= hold_temperature - DEADBAND) or
+                   (MODE == "COOLING" and temperature >= hold_temperature + DEADBAND))
+        if expired:
+            zone["register_override"] = override = "AUTO"
 
-    upper_threshold = zone_setpoint + DEADBAND
-    lower_threshold = zone_setpoint - DEADBAND
+    if override == "FORCE_OPEN":
+        desired, requesting = "OPEN", False
+    elif override in ("FORCE_CLOSED", "COMFORT_HOLD"):
+        desired, requesting = "CLOSED", False
+    else:
+        if MODE == "COOLING":
+            if temperature >= upper:
+                requesting = True
+            elif temperature <= lower:
+                requesting = False
+        elif MODE == "HEATING":
+            if temperature <= lower:
+                requesting = True
+            elif temperature >= upper:
+                requesting = False
+        desired = "OPEN" if requesting else "CLOSED"
 
-    command_topic = COMMAND_TOPIC.format(zone_id=zone_id)
+    if desired != zone["register_state"] or zone["register_sync_needed"]:
+        result = client.publish(COMMAND_TOPIC.format(zone_id=zone_id), desired)
+        if result.rc != mqtt.MQTT_ERR_SUCCESS:
+            print(f"{zone_id}: register publish failed: {result.rc}")
+            return False
+        zone["register_state"] = desired
+        zone["register_sync_needed"] = False
+        print(f"{zone_id} register command: {desired}")
 
-
-    # --------------------------------------------------------------
-    # Cooling Control
-    # 
-    # Open the register when the zone becomes too warm
-    # Close the register when the zone becomes sufficiently cool
-    # --------------------------------------------------------------
-    if MODE == "COOLING":
-        if (
-            temperature >= upper_threshold
-            and zones[zone_id]["register_state"] == "CLOSED"
-        ):
-            result = client.publish(command_topic, "OPEN")
-            if result.rc != mqtt.MQTT_ERR_SUCCESS:
-                print(f"{zone_id}: register publish failed: {result.rc}")
-                return
-            zones[zone_id]["register_state"] = "OPEN"
-
-            # Mark the zone as requesting conditioned air
-            set_zone_request(zone_id, True)
-
-            print(f"{zone_id} register command: OPEN")
-            print(f"Publish result: {result.rc}")
-
-        elif (
-            temperature <= lower_threshold
-            and zones[zone_id]["register_state"] == "OPEN"
-        ):
-            result = client.publish(command_topic, "CLOSED")
-            if result.rc != mqtt.MQTT_ERR_SUCCESS:
-                print(f"{zone_id}: register publish failed: {result.rc}")
-                return
-            zones[zone_id]["register_state"] = "CLOSED"
-
-            # Clear the zone's conditioned air request
-            set_zone_request(zone_id, False)
-
-            print(f"{zone_id} register command: CLOSED")
-
-
-    # --------------------------------------------------------------
-    # Heating Control
-    # 
-    # Open the register when the zone becomes too cold
-    # Close the register when the zone becomes sufficiently warm
-    # --------------------------------------------------------------
-    elif MODE == "HEATING":
-        if (
-            temperature <= lower_threshold
-            and zones[zone_id]["register_state"] == "CLOSED"
-        ):
-            result = client.publish(command_topic, "OPEN")
-            if result.rc != mqtt.MQTT_ERR_SUCCESS:
-                print(f"{zone_id}: register publish failed: {result.rc}")
-                return
-            zones[zone_id]["register_state"] = "OPEN"
-
-            # Mark the zone as requesting conditioned air
-            set_zone_request(zone_id, True)
-
-            print(f"{zone_id} register command: OPEN")
-            print(f"Publish result: {result.rc}")
-
-        elif (
-            temperature >= upper_threshold
-            and zones[zone_id]["register_state"] == "OPEN"
-        ):
-            result = client.publish(command_topic, "CLOSED")
-            if result.rc != mqtt.MQTT_ERR_SUCCESS:
-                print(f"{zone_id}: register publish failed: {result.rc}")
-                return
-            zones[zone_id]["register_state"] = "CLOSED"
-
-            # Clear the zone's conditioned air request
-            set_zone_request(zone_id, False)
-
-            print(f"{zone_id} register command: CLOSED")
+    set_zone_request(zone_id, requesting)
+    return True
 
 
 @synchronized
@@ -419,7 +377,11 @@ def hvac_demand_required():
     global hvac_active
 
     active_requests = zone_requests & registered_zones
-    normal_zones = registered_zones & ~(priority_zones | eco_zones)
+    excluded = 0
+    for zone in zones.values():
+        if zone["register_override"] in ("FORCE_OPEN", "FORCE_CLOSED"):
+            excluded |= 1 << zone["bit"]
+    normal_zones = registered_zones & ~(priority_zones | eco_zones | excluded)
 
     # Continue conditioning until all online requests are satisfied.
     if hvac_active:
@@ -520,6 +482,8 @@ def remove_offline_zones():
         # Reset the stored register state so the controller can
         # reevaluate the zone when communication resumes
         zone["register_state"] = "CLOSED"
+        zone["register_sync_needed"] = True
+        zone["register_override"] = "AUTO"
 
     # Reevaluate HVAC demand after removing offline zones.
     hvac_demand_required()
@@ -558,6 +522,7 @@ def status():
 
     return jsonify({
     "mode": MODE,
+    "deadband": DEADBAND,
 
     # Number of zones currently registered with the controller
     "connected_zones": registered_zones.bit_count(),
@@ -683,6 +648,37 @@ def change_zone_mode(zone_id):
         "operating_mode": new_mode,
         "hvac_demand": demand
     })
+
+
+@app.route("/api/zones/<zone_id>/override", methods=["POST"])
+@synchronized
+def change_register_override(zone_id):
+    remove_offline_zones()
+    zone = zones.get(zone_id)
+    if zone is None:
+        return jsonify({"error": "Zone not found"}), 404
+    if time.time() - zone["last_seen"] >= ZONE_TIMEOUT:
+        return jsonify({"error": "Zone is offline"}), 409
+    data = request.get_json(silent=True)
+    override = data.get("override") if isinstance(data, dict) else None
+    if override not in ("AUTO", "FORCE_OPEN", "FORCE_CLOSED", "COMFORT_HOLD"):
+        return jsonify({"error": "Invalid register override"}), 400
+    if override == "COMFORT_HOLD":
+        temperature = zone["temperature"]
+        if not ((MODE == "HEATING" and temperature < zone["setpoint"] + DEADBAND) or
+                (MODE == "COOLING" and temperature > zone["setpoint"] - DEADBAND)):
+            return jsonify({"error": "Zone is already thermally satisfied"}), 409
+    previous = zone.copy()
+    if override == "COMFORT_HOLD":
+        zone["hold_temperature"] = zone["temperature"]
+        zone["hold_mode"] = MODE
+        zone["hold_setpoint"] = zone["setpoint"]
+    zone["register_override"] = override
+    if not evaluate_zone(zone_id):
+        zone.update(previous)
+        return jsonify({"error": "Register command could not be published"}), 503
+    return jsonify({"success": True, "register_override": zone["register_override"],
+                    "register_state": zone["register_state"], "hvac_demand": hvac_demand_required()})
 
 
 @app.route("/api/mode", methods=["POST"])
