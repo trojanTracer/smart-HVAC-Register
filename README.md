@@ -10,3 +10,11 @@ The system utilizes a Raspberry Pi as a centralized controller and ESP32 microco
 The project encompasses embedded software development, network communication, cybersecurity, hardware integration, automated decision-making, and system performance evaluation.
 
 <img width="887" height="503" alt="Screenshot 2026-12-06 at 11 36 09 AM" src="https://github.com/user-attachments/assets/8f01258c-c953-41a1-8c50-018487c71e33" />
+
+**Security Considerations**
+
+This project was developed as an academic proof of concept and operates within a controlled, private network environment. Certain configuration values and authentication credentials were hardcoded to simplify development, testing, and live demonstrations.
+
+In a production environment, sensitive information would be managed through secure credential storage, protected configuration files, and device provisioning mechanisms. Additional measures would include automated credential rotation and secure certificate lifecycle management.
+
+These improvements would further strengthen the system's existing security architecture, which incorporates TLS encryption, MQTT authentication, access control lists, and manual device enrollment.
