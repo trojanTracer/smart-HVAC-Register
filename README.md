@@ -2,6 +2,11 @@
 
 A secure, IoT-based, multi-zone HVAC register system designed to improve room-to-room temperature regulation through automated airflow control, real-time environmental monitoring, and centralized decision-making.
 
+<img width="887" height="503" alt="731511613-8f01258c-c953-41a1-8c50-018487c71e33" src="https://github.com/user-attachments/assets/51d1f0d6-c3f6-4d0f-ab17-2a7086caf8ad" />
+
+Physical two-zone HVAC prototype and web-based dashboard during system development and integration testing.
+
+
 ## Project Overview
 
 Traditional HVAC systems rely on centrally located thermostats that do not accurately represent temperature conditions throughout a building. This can result in uneven temperature distribution and unnecessary conditioning of already comfortable rooms.
@@ -89,6 +94,21 @@ HVAC demand is established when more than half of the online Normal zones requir
 Once demand is established, operation continues until the applicable zone temperature requirements are satisfied. Offline zones are excluded from demand calculations.
 
 Bitmaps are utilized to efficiently represent registered zones, operating modes, and conditioning requests.
+
+### Manual Register Overrides
+
+In addition to automated register control, users can manually adjust individual register behavior through the web-based dashboard.
+
+| Override | Description |
+|---|---|
+| Automatic | Register position is determined by the central controller. |
+| Hold Open | Maintains the register in an open position regardless of temperature. |
+| Hold Closed | Maintains the register in a closed position regardless of temperature. |
+| Comfort | Allows additional conditioning beyond the normal temperature setpoint and deadband. |
+
+The Comfort option dynamically adjusts its availability based on the current HVAC operating mode and zone temperature.
+
+These overrides provide users with greater control over individual zones without requiring changes to their configured temperature setpoints or operating modes.
 
 ## Security Implementation
 
